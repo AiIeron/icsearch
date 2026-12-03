@@ -18,25 +18,25 @@ class AppTypography {
           fontWeight: FontWeight.w600,
           color: AppColors.mainTexts,
         ),
-        // App Bar Titles ("My Profile", "Edit Profile", "Claim History")
+        // Dropdown items, list titles, and general medium titles
         titleMedium: GoogleFonts.poppins(
-          fontSize: 18,
-          fontWeight: FontWeight.w700,
-          color: AppColors.textOnPrimary,
+          fontSize: 15,
+          fontWeight: FontWeight.w500,
+          color: AppColors.mainTexts,
         ),
-        // Card Titles & Room Numbers ("1901", "ROB AILERON DELA ROSA")
+        // Card Titles & Room Numbers
         bodyLarge: GoogleFonts.poppins(
           fontSize: 15,
           fontWeight: FontWeight.w600,
           color: AppColors.mainTexts,
         ),
-        // Subtitles & Body ("Let's find what you're looking for.", "Room No.")
+        // Subtitles & Body
         bodyMedium: GoogleFonts.poppins(
           fontSize: 13,
           fontWeight: FontWeight.w400,
           color: AppColors.subText,
         ),
-        // Status Pills & Bottom Nav Labels ("Returned", "On hand", "Home")
+        // Status Pills & Bottom Nav Labels
         labelSmall: GoogleFonts.poppins(
           fontSize: 11,
           fontWeight: FontWeight.w600,
