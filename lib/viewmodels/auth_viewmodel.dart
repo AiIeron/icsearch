@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/app_user.dart';
 import '../services/auth_service.dart';
 
-/// ViewModel managing authentication state and @ust.edu.ph Google login.
+// ViewModel managing authentication state and @ust.edu.ph Google login.
 class AuthViewModel extends ChangeNotifier {
   AuthViewModel({AuthService? authService})
       : _authService = authService ?? AuthService();
@@ -58,9 +58,6 @@ class AuthViewModel extends ChangeNotifier {
     _isDomainError = false;
     notifyListeners();
   }
-
-  Future<void> ensureCurrentUserDocument() =>
-      _authService.ensureCurrentUserDocument();
 
   Future<void> signOut() => _authService.signOut();
 }

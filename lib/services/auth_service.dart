@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
@@ -55,9 +57,10 @@ class AuthService {
     _googleInitialized = true;
   }
 
-  /// Signs in with Google and enforces the @ust.edu.ph domain restriction.
+  // Signs in with Google and enforces the @ust.edu.ph domain restriction.
   Future<AppUser> signInWithUstGoogle() async {
     UserCredential credential;
+    String? rawGoogleIdToken;
 
     if (kIsWeb) {
       final provider = GoogleAuthProvider()
@@ -97,11 +100,11 @@ class AuthService {
         throw UstDomainException(googleUser.email);
       }
 
-      final idToken = googleUser.authentication.idToken;
+      rawGoogleIdToken = googleUser.authentication.idToken;
       final authz = await googleUser.authorizationClient
           .authorizationForScopes(const ['email', 'profile']);
       final oauthCred = GoogleAuthProvider.credential(
-        idToken: idToken,
+        idToken: rawGoogleIdToken,
         accessToken: authz?.accessToken,
       );
       credential = await _auth.signInWithCredential(oauthCred);
@@ -118,7 +121,41 @@ class AuthService {
       throw UstDomainException(badEmail);
     }
 
-    return _syncUserProfile(user);
+    final googleClaims = _extractGoogleProfileClaims(
+      credential,
+      rawGoogleIdToken: rawGoogleIdToken,
+    );
+    return _syncUserProfile(user, profileClaims: googleClaims);
+  }
+
+  static Map<String, dynamic> _extractGoogleProfileClaims(
+    UserCredential credential, {
+    String? rawGoogleIdToken,
+  }) {
+    final claims = <String, dynamic>{};
+    final profile = credential.additionalUserInfo?.profile;
+    if (profile != null) {
+      claims.addAll(profile);
+    }
+    if (rawGoogleIdToken != null && rawGoogleIdToken.isNotEmpty) {
+      final parts = rawGoogleIdToken.split('.');
+      if (parts.length == 3) {
+        try {
+          final payload = utf8.decode(
+            base64Url.decode(base64Url.normalize(parts[1])),
+          );
+          final decoded = jsonDecode(payload);
+          if (decoded is Map<String, dynamic>) {
+            for (final entry in decoded.entries) {
+              claims.putIfAbsent(entry.key, () => entry.value);
+            }
+          }
+        } catch (_) {
+          // Ignore malformed JWT payloads and rely on Firebase user fields.
+        }
+      }
+    }
+    return claims;
   }
 
   static String? resolveGooglePhotoUrl(User firebaseUser) {
@@ -131,29 +168,47 @@ class AuthService {
     return null;
   }
 
-  Future<AppUser> _syncUserProfile(User firebaseUser) async {
+  Future<AppUser> _syncUserProfile(
+    User firebaseUser, {
+    Map<String, dynamic> profileClaims = const {},
+  }) async {
     final docRef = _firestore.collection('users').doc(firebaseUser.uid);
     final snapshot = await docRef.get();
 
     final email = (firebaseUser.email ?? '').trim();
+    final googleFirst =
+        (profileClaims['given_name'] as String? ?? '').trim();
+    final googleLast =
+        (profileClaims['family_name'] as String? ?? '').trim();
+    final googleName = (profileClaims['name'] as String? ?? '').trim();
+
     final rawDisplay = (firebaseUser.displayName ?? '').trim();
     final fallbackName = email.contains('@')
         ? email.split('@').first.replaceAll('.', ' ').toUpperCase()
         : 'THOMASIAN USER';
-    final displayName = rawDisplay.isNotEmpty ? rawDisplay : fallbackName;
+    final displayName = rawDisplay.isNotEmpty
+        ? rawDisplay
+        : (googleName.isNotEmpty ? googleName : fallbackName);
     final googlePhoto = resolveGooglePhotoUrl(firebaseUser);
 
-    final parts = displayName.split(RegExp(r'\s+')).where((e) => e.isNotEmpty).toList();
-    final parsedFirst = parts.isNotEmpty ? parts.first : displayName;
-    final parsedLast = parts.length > 1 ? parts.sublist(1).join(' ') : '';
+    final parts =
+        displayName.split(RegExp(r'\s+')).where((e) => e.isNotEmpty).toList();
+    final fallbackFirst = parts.length > 1
+        ? parts.sublist(0, parts.length - 1).join(' ')
+        : (parts.isNotEmpty ? parts.first : displayName);
+    final fallbackLast = parts.length > 1 ? parts.last : '';
+
+    final hasGoogleSplit = googleFirst.isNotEmpty || googleLast.isNotEmpty;
+    final resolvedFirst = hasGoogleSplit ? googleFirst : fallbackFirst;
+    final resolvedLast = hasGoogleSplit ? googleLast : fallbackLast;
 
     if (!snapshot.exists) {
       final newUser = {
         'uid': firebaseUser.uid,
         'email': email,
         'displayName': displayName,
-        'firstName': parsedFirst,
-        'lastName': parsedLast,
+        'firstName': resolvedFirst,
+        'lastName': resolvedLast,
         'photoUrl': googlePhoto,
         'googlePhotoUrl': googlePhoto,
         'phoneNumber': '',
@@ -176,11 +231,16 @@ class AuthService {
       if ((existing['displayName'] as String? ?? '').isEmpty) {
         updates['displayName'] = displayName;
       }
-      if ((existing['firstName'] as String? ?? '').isEmpty) {
-        updates['firstName'] = parsedFirst;
-      }
-      if ((existing['lastName'] as String? ?? '').isEmpty) {
-        updates['lastName'] = parsedLast;
+      if (hasGoogleSplit) {
+        updates['firstName'] = resolvedFirst;
+        updates['lastName'] = resolvedLast;
+      } else {
+        if ((existing['firstName'] as String? ?? '').isEmpty) {
+          updates['firstName'] = resolvedFirst;
+        }
+        if ((existing['lastName'] as String? ?? '').isEmpty) {
+          updates['lastName'] = resolvedLast;
+        }
       }
       if (googlePhoto != null) {
         updates['googlePhotoUrl'] = googlePhoto;
@@ -191,14 +251,6 @@ class AuthService {
       await docRef.update(updates);
       final fresh = await docRef.get();
       return AppUser.fromFirestore(fresh);
-    }
-  }
-
-  /// Ensures a Firestore user document exists if a user was already signed in.
-  Future<void> ensureCurrentUserDocument() async {
-    final user = _auth.currentUser;
-    if (user != null && isUstEmail(user.email)) {
-      await _syncUserProfile(user);
     }
   }
 

@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-/// The four main page buttons in the floating bottom navigation bar.
+// The four main page buttons in the floating bottom navigation bar.
 enum NavTab {
   home(0, 'Home'),
   chats(1, 'Chats'),
@@ -13,7 +13,7 @@ enum NavTab {
   const NavTab(this.tabIndex, this.label);
 }
 
-/// ViewModel coordinating the active destination in the main authenticated shell.
+// ViewModel coordinating the active destination in the main authenticated shell.
 class MainShellViewModel extends ChangeNotifier {
   NavTab _currentTab;
 

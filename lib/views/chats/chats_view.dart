@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/widgets/placeholder_tab_view.dart';
+import '../../core/widgets/common_widgets.dart';
 
 // Bare-bones Chats tab placeholder (to be implemented in a future commit).
 class ChatsView extends StatelessWidget {

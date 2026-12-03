@@ -62,20 +62,4 @@ class AppUser {
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
     );
   }
-
-  Map<String, dynamic> toMap() {
-    return {
-      'uid': uid,
-      'email': email,
-      'displayName': displayName,
-      'firstName': firstName,
-      'lastName': lastName,
-      'photoUrl': photoUrl,
-      'phoneNumber': phoneNumber,
-      'facebookLink': facebookLink,
-      'itemsHelpedCount': itemsHelpedCount,
-      'darkMode': darkMode,
-      'notificationsEnabled': notificationsEnabled,
-    };
-  }
 }

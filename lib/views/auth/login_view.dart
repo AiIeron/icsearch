@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_colors.dart';
-import '../../core/widgets/app_prompt.dart';
+import '../../core/widgets/common_widgets.dart';
 import '../../viewmodels/auth_viewmodel.dart';
 
 class LoginView extends StatelessWidget {

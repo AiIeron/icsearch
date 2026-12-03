@@ -1,26 +1,37 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_colors.dart';
-import '../../core/widgets/app_prompt.dart';
-import '../../core/widgets/icsearch_header.dart';
-import '../../core/widgets/responsive_shell.dart';
+import '../../core/widgets/common_widgets.dart';
+import '../../core/widgets/item_widgets.dart';
+import '../../core/widgets/search_filter_bar.dart';
 import '../../models/found_item.dart';
 import '../../viewmodels/home_viewmodel.dart';
+import '../items/item_details_sheet.dart';
 
 // Home screen displaying the crimson header, greeting, search bar,
 // category filter strip, and 2-column recent finds grid.
 class HomeView extends StatefulWidget {
   final HomeViewModel viewModel;
+  final String currentUserId;
+  final String currentUserName;
+  final String currentUserEmail;
   final String firstName;
   final String? photoUrl;
+  final bool notificationsEnabled;
   final VoidCallback? onProfileTap;
+  final VoidCallback? onOpenMyReports;
 
   const HomeView({
     super.key,
     required this.viewModel,
+    required this.currentUserId,
+    required this.currentUserName,
+    required this.currentUserEmail,
     required this.firstName,
     this.photoUrl,
+    this.notificationsEnabled = true,
     this.onProfileTap,
+    this.onOpenMyReports,
   });
 
   @override
@@ -44,82 +55,27 @@ class _HomeViewState extends State<HomeView> {
     super.dispose();
   }
 
-  void _showStatusFilterSheet(BuildContext context) {
-    showModalBottomSheet<void>(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) {
-        return ListenableBuilder(
-          listenable: widget.viewModel,
-          builder: (ctx, _) {
-            final selected = widget.viewModel.selectedStatus;
-            return SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Text(
-                          'Filter by Status',
-                          style: Theme.of(ctx).textTheme.titleLarge,
-                        ),
-                        const Spacer(),
-                        if (widget.viewModel.hasActiveFilters)
-                          TextButton(
-                            onPressed: () {
-                              _searchController.clear();
-                              widget.viewModel.clearFilters();
-                              Navigator.of(ctx).pop();
-                            },
-                            child: const Text('Reset all'),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        ChoiceChip(
-                          label: const Text('All Statuses'),
-                          selected: selected == null,
-                          onSelected: (_) {
-                            widget.viewModel.selectStatus(null);
-                            Navigator.of(ctx).pop();
-                          },
-                        ),
-                        for (final status in ItemStatus.values)
-                          ChoiceChip(
-                            label: Text(status.defaultLabel),
-                            selected: selected == status,
-                            onSelected: (_) {
-                              widget.viewModel.selectStatus(status);
-                              Navigator.of(ctx).pop();
-                            },
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
+  void _showFilterSheet(BuildContext context) {
+    showItemFilterSheet(
+      context,
+      selectedStatus: widget.viewModel.selectedStatus,
+      selectedCategory: widget.viewModel.selectedCategory,
+      hasActiveFilters: widget.viewModel.hasActiveFilters,
+      onSelectStatus: widget.viewModel.selectStatus,
+      onSelectCategory: widget.viewModel.selectCategory,
+      onResetAll: () {
+        _searchController.clear();
+        widget.viewModel.clearFilters();
       },
     );
   }
 
   void _onNotificationsTap(BuildContext context) {
-    widget.viewModel.markNotificationsRead();
-    AppPrompt.showInfo(
+    AppPrompt.showNotificationsDialog(
       context,
-      title: 'Notifications',
-      message: 'No new lost & found alerts right now.',
+      enabled: widget.notificationsEnabled,
+      pendingCount: widget.viewModel.unreadNotifications,
+      onShown: widget.viewModel.markNotificationsRead,
     );
   }
 
@@ -135,12 +91,15 @@ class _HomeViewState extends State<HomeView> {
         listenable: widget.viewModel,
         builder: (context, _) {
           final items = widget.viewModel.filteredItems;
+          final badgeCount = widget.notificationsEnabled
+              ? widget.viewModel.unreadNotifications
+              : 0;
 
           return Column(
             children: [
               ICSearchHeader(
                 photoUrl: widget.photoUrl,
-                unreadNotifications: widget.viewModel.unreadNotifications,
+                unreadNotifications: badgeCount,
                 onNotificationsTap: () => _onNotificationsTap(context),
                 onProfileTap: widget.onProfileTap,
               ),
@@ -160,20 +119,66 @@ class _HomeViewState extends State<HomeView> {
                         style: Theme.of(context).textTheme.bodyMedium,
                       ),
                       const SizedBox(height: 16),
-                      _HomeSearchBar(
+                      SearchFilterBar(
+                        inputKey: const ValueKey('home_search_input'),
+                        filterButtonKey: const ValueKey('home_filter_button'),
                         controller: _searchController,
-                        hasStatusFilter: widget.viewModel.selectedStatus != null,
+                        hintText: 'Lost something? Search it up',
+                        hasActiveFilter: widget.viewModel.selectedStatus != null ||
+                            widget.viewModel.selectedCategory != 'All',
                         onChanged: widget.viewModel.setSearchQuery,
-                        onFilterTap: () => _showStatusFilterSheet(context),
+                        onFilterTap: () => _showFilterSheet(context),
                         onClearTap: () {
                           _searchController.clear();
                           widget.viewModel.setSearchQuery('');
                         },
                       ),
                       const SizedBox(height: 18),
-                      Text(
-                        "Here's the most recent finds",
-                        style: Theme.of(context).textTheme.titleLarge,
+                      Row(
+                        children: [
+                          Text(
+                            "Here's the most recent finds",
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          const Spacer(),
+                          if (widget.viewModel.selectedStatus != null)
+                            GestureDetector(
+                              onTap: () => widget.viewModel.selectStatus(null),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: widget.viewModel.selectedStatus!
+                                      .backgroundColor,
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      widget.viewModel.selectedStatus!
+                                          .defaultLabel,
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: widget.viewModel.selectedStatus!
+                                            .textColor,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Icon(
+                                      Icons.close_rounded,
+                                      size: 13,
+                                      color: widget
+                                          .viewModel.selectedStatus!.textColor,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                       const SizedBox(height: 10),
                       _CategoryFilterStrip(
@@ -181,8 +186,27 @@ class _HomeViewState extends State<HomeView> {
                         onCategoryTap: widget.viewModel.selectCategory,
                       ),
                       const SizedBox(height: 14),
-                      if (items.isEmpty)
+                      if (widget.viewModel.isLoading)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 48),
+                          child: Center(child: CircularProgressIndicator()),
+                        )
+                      else if (widget.viewModel.errorMessage != null)
                         _EmptyFindsPlaceholder(
+                          title: 'Could not load items',
+                          subtitle: widget.viewModel.errorMessage!,
+                          showReset: false,
+                          onReset: () {},
+                        )
+                      else if (items.isEmpty)
+                        _EmptyFindsPlaceholder(
+                          title: widget.viewModel.hasAnyItems
+                              ? 'No matching items found'
+                              : 'No reported items yet',
+                          subtitle: widget.viewModel.hasAnyItems
+                              ? 'Try clearing your search or category filter.'
+                              : 'Found items posted by Thomasians will appear here.',
+                          showReset: widget.viewModel.hasActiveFilters,
                           onReset: () {
                             _searchController.clear();
                             widget.viewModel.clearFilters();
@@ -202,13 +226,16 @@ class _HomeViewState extends State<HomeView> {
                           ),
                           itemBuilder: (context, index) {
                             final item = items[index];
-                            return _FoundItemCard(
+                            return FoundItemCard(
                               item: item,
-                              onTap: () => AppPrompt.showInfo(
+                              onTap: () => showItemDetailsSheet(
                                 context,
-                                title: item.name,
-                                message:
-                                    'Category: ${item.category}\nLocation: ${item.roomNumber}\nStatus: ${item.statusLabel}',
+                                item: item,
+                                currentUserId: widget.currentUserId,
+                                currentUserName: widget.currentUserName,
+                                currentUserEmail: widget.currentUserEmail,
+                                currentUserPhotoUrl: widget.photoUrl,
+                                onOpenMyReports: widget.onOpenMyReports,
                               ),
                             );
                           },
@@ -225,65 +252,6 @@ class _HomeViewState extends State<HomeView> {
   }
 }
 
-class _HomeSearchBar extends StatelessWidget {
-  final TextEditingController controller;
-  final bool hasStatusFilter;
-  final ValueChanged<String> onChanged;
-  final VoidCallback onFilterTap;
-  final VoidCallback onClearTap;
-
-  const _HomeSearchBar({
-    required this.controller,
-    required this.hasStatusFilter,
-    required this.onChanged,
-    required this.onFilterTap,
-    required this.onClearTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return TextField(
-      key: const ValueKey('home_search_input'),
-      controller: controller,
-      onChanged: onChanged,
-      textInputAction: TextInputAction.search,
-      decoration: InputDecoration(
-        hintText: 'Lost something? Search it up',
-        prefixIcon: const Icon(
-          Icons.search_rounded,
-          color: AppColors.subText,
-          size: 22,
-        ),
-        suffixIcon: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (controller.text.isNotEmpty)
-              IconButton(
-                tooltip: 'Clear search',
-                icon: const Icon(
-                  Icons.close_rounded,
-                  size: 18,
-                  color: AppColors.subText,
-                ),
-                onPressed: onClearTap,
-              ),
-            IconButton(
-              key: const ValueKey('home_filter_button'),
-              tooltip: 'Filter items',
-              icon: Icon(
-                Icons.tune_rounded,
-                size: 21,
-                color: hasStatusFilter ? AppColors.mainRed : AppColors.arrows,
-              ),
-              onPressed: onFilterTap,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _CategoryFilterStrip extends StatelessWidget {
   final String selectedCategory;
   final ValueChanged<String> onCategoryTap;
@@ -295,8 +263,12 @@ class _CategoryFilterStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final selectedBorder =
+        isDark ? AppColors.darkTextPrimary : AppColors.mainTexts;
+
     return SizedBox(
-      height: 30,
+      height: 32,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: HomeViewModel.categoryChips.length,
@@ -309,24 +281,37 @@ class _CategoryFilterStrip extends StatelessWidget {
             onTap: () => onCategoryTap(chip.label),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 160),
-              padding: const EdgeInsets.symmetric(horizontal: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: isSelected
                     ? chip.color
                     : chip.color.withValues(alpha: 0.78),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(10),
                 border: isSelected
-                    ? Border.all(color: AppColors.mainTexts, width: 1.5)
+                    ? Border.all(color: selectedBorder, width: 1.5)
                     : null,
               ),
-              child: Text(
-                chip.label,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-                  color: AppColors.mainTexts,
-                ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    chip.label == 'All'
+                        ? Icons.apps_rounded
+                        : FoundItem.iconForCategory(chip.label),
+                    size: 14,
+                    color: AppColors.mainTexts,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    chip.label,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                      color: AppColors.mainTexts,
+                    ),
+                  ),
+                ],
               ),
             ),
           );
@@ -336,122 +321,18 @@ class _CategoryFilterStrip extends StatelessWidget {
   }
 }
 
-class _FoundItemCard extends StatelessWidget {
-  final FoundItem item;
-  final VoidCallback onTap;
-
-  const _FoundItemCard({
-    required this.item,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardColor =
-        isDark ? AppColors.darkCardSurface : AppColors.cardSurface;
-    final borderColor = isDark ? AppColors.darkBorder : AppColors.borderLight;
-
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: cardColor,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: borderColor, width: 0.9),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.04),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Container(
-                  width: double.infinity,
-                  color: AppColors.imagePlaceholder,
-                  child: item.imageUrl != null && item.imageUrl!.isNotEmpty
-                      ? ProofImageView(source: item.imageUrl!)
-                      : Center(
-                          child: Icon(
-                            item.placeholderIcon,
-                            size: 36,
-                            color: AppColors.subText.withValues(alpha: 0.75),
-                          ),
-                        ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    item.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                          fontSize: 13.5,
-                        ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  item.category,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        fontSize: 11,
-                      ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 2),
-            Text(
-              item.roomNumber,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    fontSize: 11.5,
-                  ),
-            ),
-            const SizedBox(height: 6),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-              decoration: BoxDecoration(
-                color: item.status.backgroundColor,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Text(
-                item.statusLabel,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w600,
-                  color: item.status.textColor,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _EmptyFindsPlaceholder extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final bool showReset;
   final VoidCallback onReset;
 
-  const _EmptyFindsPlaceholder({required this.onReset});
+  const _EmptyFindsPlaceholder({
+    required this.title,
+    required this.subtitle,
+    required this.showReset,
+    required this.onReset,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -472,20 +353,23 @@ class _EmptyFindsPlaceholder extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           Text(
-            'No matching items found',
+            title,
+            textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 4),
           Text(
-            'Try clearing your search or category filter.',
+            subtitle,
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodyMedium,
           ),
-          const SizedBox(height: 14),
-          OutlinedButton(
-            onPressed: onReset,
-            child: const Text('Reset Filters'),
-          ),
+          if (showReset) ...[
+            const SizedBox(height: 14),
+            OutlinedButton(
+              onPressed: onReset,
+              child: const Text('Reset Filters'),
+            ),
+          ],
         ],
       ),
     );
