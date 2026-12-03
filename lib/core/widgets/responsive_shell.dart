@@ -3,8 +3,8 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
-/// Centers the phone-sized ICSearch layout on desktop web browsers while
-/// expanding edge-to-edge on mobile screens.
+// Centers the phone-sized ICSearch layout on desktop web browsers while 
+// expanding edge-to-edge on mobile screens.
 class ResponsiveShell extends StatelessWidget {
   final Widget child;
 
