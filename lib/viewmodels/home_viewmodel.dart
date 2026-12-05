@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../models/chat_models.dart';
 import '../models/found_item.dart';
 import '../services/firestore_service.dart';
 
@@ -68,6 +69,25 @@ class HomeViewModel extends ChangeNotifier {
         },
         onError: (_) {},
       );
+      _chatsSub = service.watchChatsForUser(currentUserId).listen(
+        (threads) {
+          final msgAlerts = <AppNotification>[
+            for (final ChatThread thread in threads)
+              if (thread.isUnreadFor(currentUserId) &&
+                  thread.lastMessage.trim().isNotEmpty)
+                AppNotification(
+                  id: 'chat_${thread.id}_${thread.lastMessageAt?.millisecondsSinceEpoch ?? 0}',
+                  type: NotificationType.newMessage,
+                  title: 'New message from ${thread.otherUserName(currentUserId)}',
+                  subtitle: '${thread.itemName} • ${thread.lastMessage}',
+                  itemId: thread.itemId,
+                  createdAt: thread.lastMessageAt,
+                ),
+          ];
+          updateMessageNotifications(msgAlerts);
+        },
+        onError: (_) {},
+      );
     }
   }
 
@@ -91,6 +111,7 @@ class HomeViewModel extends ChangeNotifier {
   final FirestoreService? _firestoreService;
   StreamSubscription<List<FoundItem>>? _itemsSub;
   StreamSubscription<List<ClaimRequest>>? _claimsSub;
+  StreamSubscription<List<ChatThread>>? _chatsSub;
 
   List<FoundItem> _allItems = const [];
   List<ClaimRequest> _pendingClaims = const [];
@@ -161,6 +182,7 @@ class HomeViewModel extends ChangeNotifier {
   List<FoundItem> get filteredItems {
     final query = _searchQuery.trim().toLowerCase();
     return _allItems.where((item) {
+      if (item.isArchivedOrExpired) return false;
       if (_selectedCategory != 'All' &&
           item.category.toLowerCase() != _selectedCategory.toLowerCase()) {
         return false;
@@ -251,6 +273,7 @@ class HomeViewModel extends ChangeNotifier {
   void dispose() {
     _itemsSub?.cancel();
     _claimsSub?.cancel();
+    _chatsSub?.cancel();
     super.dispose();
   }
 }

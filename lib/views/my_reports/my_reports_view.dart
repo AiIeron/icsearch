@@ -6,26 +6,34 @@ import '../../core/widgets/item_widgets.dart';
 import '../../core/widgets/search_filter_bar.dart';
 import '../../models/found_item.dart';
 import '../../viewmodels/my_reports_viewmodel.dart';
+import 'claim_details_sheet.dart';
 import 'manage_report_sheet.dart';
 
-// My Reports tab matching the Figma prototype with Active Reports,
-// Completed Reports, and submitted Claim Requests tracking.
+// My Reports tab which shows Active Reports, Completed Reports, and submitted Claim Requests tracking.
 class MyReportsView extends StatefulWidget {
   final MyReportsViewModel viewModel;
+  final String currentUserName;
+  final String currentUserEmail;
   final String? photoUrl;
   final bool notificationsEnabled;
   final int? unreadNotifications;
   final VoidCallback? onNotificationsTap;
   final VoidCallback? onProfileTap;
+  final ValueChanged<ClaimRequest>? onMessagePoster;
+  final ValueChanged<ClaimRequest>? onMessageClaimant;
 
   const MyReportsView({
     super.key,
     required this.viewModel,
+    this.currentUserName = 'Thomasian',
+    this.currentUserEmail = '',
     this.photoUrl,
     this.notificationsEnabled = true,
     this.unreadNotifications,
     this.onNotificationsTap,
     this.onProfileTap,
+    this.onMessagePoster,
+    this.onMessageClaimant,
   });
 
   @override
@@ -154,6 +162,7 @@ class _MyReportsViewState extends State<MyReportsView> {
                                 context,
                                 item: item,
                                 viewModel: vm,
+                                onMessageClaimant: widget.onMessageClaimant,
                               ),
                             ),
                         ],
@@ -177,6 +186,7 @@ class _MyReportsViewState extends State<MyReportsView> {
                                 context,
                                 item: item,
                                 viewModel: vm,
+                                onMessageClaimant: widget.onMessageClaimant,
                               ),
                             ),
                         ],
@@ -190,7 +200,20 @@ class _MyReportsViewState extends State<MyReportsView> {
                           if (vm.submittedClaimsExpanded) ...[
                             const SizedBox(height: 10),
                             for (final claim in myClaims) ...[
-                              _SubmittedClaimTile(claim: claim),
+                              _SubmittedClaimTile(
+                                claim: claim,
+                                onTap: () => showClaimDetailsSheet(
+                                  context,
+                                  claim: claim,
+                                  viewModel: vm,
+                                  currentUserId: vm.currentUserId,
+                                  currentUserName: widget.currentUserName,
+                                  currentUserEmail: widget.currentUserEmail,
+                                  onMessagePoster: widget.onMessagePoster == null
+                                      ? null
+                                      : () => widget.onMessagePoster!(claim),
+                                ),
+                              ),
                               const SizedBox(height: 8),
                             ],
                           ],
@@ -311,93 +334,105 @@ class _EmptyReportsBox extends StatelessWidget {
 
 class _SubmittedClaimTile extends StatelessWidget {
   final ClaimRequest claim;
+  final VoidCallback onTap;
 
-  const _SubmittedClaimTile({required this.claim});
+  const _SubmittedClaimTile({
+    required this.claim,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.darkCardSurface : AppColors.cardSurface,
+    return Material(
+      color: isDark ? AppColors.darkCardSurface : AppColors.cardSurface,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        key: ValueKey('submitted_claim_tile_${claim.id}'),
+        onTap: onTap,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isDark ? AppColors.darkBorder : AppColors.borderLight,
-        ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: isDark
-                  ? AppColors.darkBorder
-                  : AppColors.imagePlaceholder,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(
-              FoundItem.iconForCategory(claim.itemCategory),
-              size: 22,
-              color: isDark ? AppColors.darkTextSecondary : AppColors.subText,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: isDark ? AppColors.darkBorder : AppColors.borderLight,
             ),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  claim.itemName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                        fontSize: 13.5,
-                      ),
+          child: Row(
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? AppColors.darkBorder
+                      : AppColors.imagePlaceholder,
+                  borderRadius: BorderRadius.circular(10),
                 ),
-                Text(
-                  '${claim.itemRoom} • Poster: ${claim.posterName}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        fontSize: 11.5,
-                      ),
+                child: Icon(
+                  FoundItem.iconForCategory(claim.itemCategory),
+                  size: 24,
+                  color:
+                      isDark ? AppColors.darkTextSecondary : AppColors.subText,
                 ),
-                if (claim.status == ClaimStatus.rejected &&
-                    (claim.rejectionReason ?? '').trim().isNotEmpty) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    'Reason: ${claim.rejectionReason!.trim()}',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.mainRed.withValues(alpha: 0.9),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-            decoration: BoxDecoration(
-              color: claim.status.backgroundColor,
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Text(
-              claim.status.label,
-              style: TextStyle(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w600,
-                color: claim.status.textColor,
               ),
-            ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      claim.itemName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                            fontSize: 13.5,
+                          ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${claim.itemRoom}  •  ${claim.itemCategory}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            fontSize: 11.5,
+                          ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      'POSTER: ${claim.posterName}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            fontSize: 11,
+                          ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 3,
+                ),
+                decoration: BoxDecoration(
+                  color: claim.status.backgroundColor,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  claim.status.label,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: claim.status.textColor,
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

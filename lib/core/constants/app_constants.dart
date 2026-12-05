@@ -23,3 +23,6 @@ const List<String> kReportStatusOptions = [
   '18th Floor Tech Booth',
   '19th Floor Tech Booth',
 ];
+
+// Autoarchive duration for reports and claim requests
+const Duration kAutoArchiveDuration = Duration(days: 7);

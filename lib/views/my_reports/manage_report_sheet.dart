@@ -12,6 +12,7 @@ Future<void> showManageReportSheet(
   BuildContext context, {
   required FoundItem item,
   required MyReportsViewModel viewModel,
+  ValueChanged<ClaimRequest>? onMessageClaimant,
 }) {
   return AppPrompt.showAnimatedDialog<void>(
     context,
@@ -27,7 +28,11 @@ Future<void> showManageReportSheet(
         insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: 412, maxHeight: maxHeight),
-          child: _ManageReportSheet(item: item, viewModel: viewModel),
+          child: _ManageReportSheet(
+            item: item,
+            viewModel: viewModel,
+            onMessageClaimant: onMessageClaimant,
+          ),
         ),
       );
     },
@@ -37,10 +42,12 @@ Future<void> showManageReportSheet(
 class _ManageReportSheet extends StatefulWidget {
   final FoundItem item;
   final MyReportsViewModel viewModel;
+  final ValueChanged<ClaimRequest>? onMessageClaimant;
 
   const _ManageReportSheet({
     required this.item,
     required this.viewModel,
+    this.onMessageClaimant,
   });
 
   @override
@@ -345,6 +352,31 @@ class _ManageReportSheetState extends State<_ManageReportSheet> {
     }
   }
 
+  Future<void> _handleArchiveToggle(FoundItem item, bool archive) async {
+    setState(() => _busyKey = 'archive');
+    try {
+      await widget.viewModel.archiveReport(item.id, archived: archive);
+      if (!mounted) return;
+      await AppPrompt.showSuccess(
+        context,
+        title: archive ? 'Report Archived' : 'Report Restored',
+        message: archive
+            ? '${item.name} moved to Your Contributions.'
+            : '${item.name} restored to Completed Reports.',
+      );
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (!mounted) return;
+      await AppPrompt.showError(
+        context,
+        title: 'Update Failed',
+        message: 'Could not update archive status. ($e)',
+      );
+    } finally {
+      if (mounted) setState(() => _busyKey = null);
+    }
+  }
+
   Future<void> _handleDelete(FoundItem item) async {
     final confirm = await AppPrompt.showAnimatedDialog<bool>(
       context,
@@ -467,6 +499,12 @@ class _ManageReportSheetState extends State<_ManageReportSheet> {
                                   _handleReview(liveItem, claim, true),
                               onReject: () =>
                                   _handleReview(liveItem, claim, false),
+                              onMessage: widget.onMessageClaimant == null
+                                  ? null
+                                  : () {
+                                      Navigator.of(context).pop();
+                                      widget.onMessageClaimant!(claim);
+                                    },
                             ),
                             const SizedBox(height: 10),
                           ],
@@ -543,6 +581,30 @@ class _ManageReportSheetState extends State<_ManageReportSheet> {
                                   ? null
                                   : () => _handleMarkReturned(liveItem),
                             ),
+                          ] else if (!liveItem.isArchived ||
+                              !liveItem.isAutoArchived) ...[
+                            const Divider(height: 1, thickness: 0.8),
+                            CardActionRow(
+                              key: const ValueKey('manage_archive_report_btn'),
+                              icon: liveItem.isArchived
+                                  ? Icons.unarchive_outlined
+                                  : Icons.archive_outlined,
+                              iconColor: AppColors.mainRed,
+                              iconSize: 24,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 15,
+                              ),
+                              label: liveItem.isArchived
+                                  ? 'Unarchive Report'
+                                  : 'Archive Report',
+                              onTap: _busyKey != null
+                                  ? null
+                                  : () => _handleArchiveToggle(
+                                        liveItem,
+                                        !liveItem.isArchived,
+                                      ),
+                            ),
                           ],
                         ],
                       ),
@@ -590,12 +652,14 @@ class _ClaimRequestCard extends StatelessWidget {
   final bool isBusy;
   final VoidCallback onApprove;
   final VoidCallback onReject;
+  final VoidCallback? onMessage;
 
   const _ClaimRequestCard({
     required this.claim,
     required this.isBusy,
     required this.onApprove,
     required this.onReject,
+    this.onMessage,
   });
 
   void _showProofFull(BuildContext context, String source) {
@@ -680,6 +744,25 @@ class _ClaimRequestCard extends StatelessWidget {
                         ),
                       ),
                     ),
+                    if (onMessage != null) ...[
+                      const SizedBox(width: 4),
+                      IconButton(
+                        key: ValueKey('message_claimant_${claim.id}'),
+                        tooltip: 'Message claimant',
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 28,
+                          minHeight: 28,
+                        ),
+                        icon: const Icon(
+                          Icons.chat_bubble_outline_rounded,
+                          size: 18,
+                          color: AppColors.mainRed,
+                        ),
+                        onPressed: onMessage,
+                      ),
+                    ],
                     if (claim.status != ClaimStatus.pending) ...[
                       const SizedBox(width: 8),
                       Container(

@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/constants/app_constants.dart';
 import '../core/theme/app_colors.dart';
 
 // Custody/availability status of a reported found item.
@@ -55,7 +56,11 @@ class FoundItem {
   final String posterEmail;
   final String? posterPhotoUrl;
   final int claimRequestCount;
+  final bool isArchived;
   final DateTime? createdAt;
+  final DateTime? updatedAt;
+  final DateTime? returnedAt;
+  final DateTime? archivedAt;
 
   const FoundItem({
     required this.id,
@@ -70,8 +75,30 @@ class FoundItem {
     required this.posterEmail,
     this.posterPhotoUrl,
     this.claimRequestCount = 0,
+    this.isArchived = false,
     this.createdAt,
+    this.updatedAt,
+    this.returnedAt,
+    this.archivedAt,
   });
+
+  bool isAutoArchivedAt([DateTime? now]) {
+    if (status != ItemStatus.returned) return false;
+    final reference = returnedAt ?? updatedAt ?? createdAt;
+    if (reference == null) return false;
+    return (now ?? DateTime.now()).difference(reference) >=
+        kAutoArchiveDuration;
+  }
+
+  bool get isAutoArchived => isAutoArchivedAt();
+  bool get isArchivedOrExpired => isArchived || isAutoArchived;
+
+  DateTime? get effectiveArchivedAt {
+    if (archivedAt != null) return archivedAt;
+    if (!isAutoArchived) return null;
+    final reference = returnedAt ?? updatedAt ?? createdAt;
+    return reference?.add(kAutoArchiveDuration);
+  }
 
   // Matches a generic icon associated with item category.
   static IconData iconForCategory(String category) {
@@ -104,6 +131,9 @@ class FoundItem {
     final rawStatusLabel = (data['statusLabel'] as String? ?? '').trim();
     final dateTimestamp = data['dateFound'];
     final createdTimestamp = data['createdAt'];
+    final updatedTimestamp = data['updatedAt'];
+    final returnedTimestamp = data['returnedAt'];
+    final archivedTimestamp = data['archivedAt'];
 
     return FoundItem(
       id: id,
@@ -122,7 +152,13 @@ class FoundItem {
       posterEmail: (data['posterEmail'] ?? '') as String,
       posterPhotoUrl: data['posterPhotoUrl'] as String?,
       claimRequestCount: (data['claimRequestCount'] as num?)?.toInt() ?? 0,
+      isArchived: (data['isArchived'] as bool?) ?? false,
       createdAt: createdTimestamp is Timestamp ? createdTimestamp.toDate() : null,
+      updatedAt: updatedTimestamp is Timestamp ? updatedTimestamp.toDate() : null,
+      returnedAt:
+          returnedTimestamp is Timestamp ? returnedTimestamp.toDate() : null,
+      archivedAt:
+          archivedTimestamp is Timestamp ? archivedTimestamp.toDate() : null,
     );
   }
 }
@@ -178,8 +214,10 @@ class ClaimRequest {
   final String? proofImageData;
   final ClaimStatus status;
   final String? rejectionReason;
+  final bool isArchived;
   final DateTime? createdAt;
   final DateTime? updatedAt;
+  final DateTime? archivedAt;
 
   const ClaimRequest({
     required this.id,
@@ -200,9 +238,29 @@ class ClaimRequest {
     this.proofImageData,
     required this.status,
     this.rejectionReason,
+    this.isArchived = false,
     this.createdAt,
     this.updatedAt,
+    this.archivedAt,
   });
+
+  bool isAutoArchivedAt([DateTime? now]) {
+    if (status == ClaimStatus.pending) return false;
+    final reference = updatedAt ?? createdAt;
+    if (reference == null) return false;
+    return (now ?? DateTime.now()).difference(reference) >=
+        kAutoArchiveDuration;
+  }
+
+  bool get isAutoArchived => isAutoArchivedAt();
+  bool get isArchivedOrExpired => isArchived || isAutoArchived;
+
+  DateTime? get effectiveArchivedAt {
+    if (archivedAt != null) return archivedAt;
+    if (!isAutoArchived) return null;
+    final reference = updatedAt ?? createdAt;
+    return reference?.add(kAutoArchiveDuration);
+  }
 
   factory ClaimRequest.fromFirestore(
     DocumentSnapshot<Map<String, dynamic>> doc,
@@ -214,6 +272,7 @@ class ClaimRequest {
     final itemStatus = ItemStatus.fromStorage(data['itemStatus'] as String?);
     final created = data['createdAt'];
     final updated = data['updatedAt'];
+    final archived = data['archivedAt'];
 
     return ClaimRequest(
       id: id,
@@ -235,8 +294,10 @@ class ClaimRequest {
       proofImageData: data['proofImageData'] as String?,
       status: ClaimStatus.fromStorage(data['status'] as String?),
       rejectionReason: data['rejectionReason'] as String?,
+      isArchived: (data['isArchived'] as bool?) ?? false,
       createdAt: created is Timestamp ? created.toDate() : null,
       updatedAt: updated is Timestamp ? updated.toDate() : null,
+      archivedAt: archived is Timestamp ? archived.toDate() : null,
     );
   }
 }

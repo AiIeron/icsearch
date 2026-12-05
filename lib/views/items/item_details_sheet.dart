@@ -16,6 +16,7 @@ Future<void> showItemDetailsSheet(
   String? currentUserPhotoUrl,
   FirestoreService? firestoreService,
   VoidCallback? onOpenMyReports,
+  VoidCallback? onMessagePoster,
 }) {
   return AppPrompt.showAnimatedDialog<void>(
     context,
@@ -38,6 +39,7 @@ Future<void> showItemDetailsSheet(
             currentUserPhotoUrl: currentUserPhotoUrl,
             firestoreService: firestoreService,
             onOpenMyReports: onOpenMyReports,
+            onMessagePoster: onMessagePoster,
           ),
         ),
       );
@@ -81,6 +83,7 @@ class _ItemDetailsSheet extends StatelessWidget {
   final String? currentUserPhotoUrl;
   final FirestoreService? firestoreService;
   final VoidCallback? onOpenMyReports;
+  final VoidCallback? onMessagePoster;
 
   const _ItemDetailsSheet({
     required this.item,
@@ -90,6 +93,7 @@ class _ItemDetailsSheet extends StatelessWidget {
     this.currentUserPhotoUrl,
     this.firestoreService,
     this.onOpenMyReports,
+    this.onMessagePoster,
   });
 
   Future<void> _handleClaimTap(BuildContext context) async {
@@ -122,92 +126,21 @@ class _ItemDetailsSheet extends StatelessWidget {
     }
   }
 
-  Future<void> _handleReportPost(BuildContext context) async {
-    final reasonController = TextEditingController();
-    String? errorText;
-    final reason = await AppPrompt.showAnimatedDialog<String>(
+  Future<void> _handleReportPost(BuildContext context) {
+    return showReportPostDialog(
       context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          backgroundColor: Theme.of(ctx).brightness == Brightness.dark
-              ? AppColors.darkCardSurface
-              : AppColors.cardSurface,
-          surfaceTintColor: Colors.transparent,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-          title: const Text('Report Post'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                controller: reasonController,
-                maxLines: 3,
-                onChanged: (_) {
-                  if (errorText != null) {
-                    setDialogState(() => errorText = null);
-                  }
-                },
-                decoration: InputDecoration(
-                  hintText: 'Why are you reporting this post?',
-                  errorText: errorText,
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                final text = reasonController.text.trim();
-                if (text.isEmpty) {
-                  setDialogState(
-                    () => errorText = 'Please enter a reason before submitting.',
-                  );
-                  return;
-                }
-                Navigator.of(ctx).pop(text);
-              },
-              child: const Text('Submit'),
-            ),
-          ],
-        ),
-      ),
+      itemId: item.id,
+      itemName: item.name,
+      itemCategory: item.category,
+      itemRoom: item.roomNumber,
+      posterId: item.posterId,
+      posterName: item.posterName,
+      posterEmail: item.posterEmail,
+      reporterId: currentUserId,
+      reporterName: currentUserName,
+      reporterEmail: currentUserEmail,
+      firestoreService: firestoreService,
     );
-    reasonController.dispose();
-
-    if (reason == null || !context.mounted) return;
-    try {
-      await (firestoreService ?? FirestoreService()).reportPost(
-        itemId: item.id,
-        itemName: item.name,
-        itemCategory: item.category,
-        itemRoom: item.roomNumber,
-        posterId: item.posterId,
-        posterName: item.posterName,
-        posterEmail: item.posterEmail,
-        reporterId: currentUserId,
-        reporterName: currentUserName,
-        reporterEmail: currentUserEmail,
-        reason: reason,
-      );
-      if (!context.mounted) return;
-      await AppPrompt.showSuccess(
-        context,
-        title: 'Post Reported',
-        message: 'Thank you. Your report has been sent to admins for review.',
-      );
-    } catch (e) {
-      if (!context.mounted) return;
-      await AppPrompt.showError(
-        context,
-        title: 'Report Failed',
-        message: 'Could not submit post report. ($e)',
-      );
-    }
   }
 
   @override
@@ -272,12 +205,10 @@ class _ItemDetailsSheet extends StatelessWidget {
                     key: const ValueKey('details_message_poster_action'),
                     icon: Icons.chat_bubble_outline_rounded,
                     label: 'Message the poster',
-                    trailingHint: '',
-                    onTap: () => AppPrompt.showInfo(
-                      context,
-                      title: '',
-                      message: '',
-                    ),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      onMessagePoster?.call();
+                    },
                   ),
                   const Divider(height: 1, thickness: 0.8),
                 ],

@@ -167,9 +167,12 @@ class ItemSummaryHeader extends StatelessWidget {
   });
 
   void _showPosterProfile(BuildContext context) {
-    AppPrompt.showAnimatedDialog<void>(
+    showPosterProfileDialog(
       context,
-      builder: (_) => _SeeProfileDialog(item: item),
+      posterId: item.posterId,
+      posterName: item.posterName,
+      posterEmail: item.posterEmail,
+      posterPhotoUrl: item.posterPhotoUrl,
     );
   }
 
@@ -349,11 +352,38 @@ class _PosterLinkRow extends StatelessWidget {
   }
 }
 
+// Opens the poster's full profile, contact details, and contributions count.
+Future<void> showPosterProfileDialog(
+  BuildContext context, {
+  required String posterId,
+  required String posterName,
+  String posterEmail = '',
+  String? posterPhotoUrl,
+}) {
+  return AppPrompt.showAnimatedDialog<void>(
+    context,
+    builder: (_) => _SeeProfileDialog(
+      posterId: posterId,
+      posterName: posterName,
+      posterEmail: posterEmail,
+      posterPhotoUrl: posterPhotoUrl,
+    ),
+  );
+}
+
 // Overlay showing the poster's full profile, contact details, and number of contributions.
 class _SeeProfileDialog extends StatelessWidget {
-  final FoundItem item;
+  final String posterId;
+  final String posterName;
+  final String posterEmail;
+  final String? posterPhotoUrl;
 
-  const _SeeProfileDialog({required this.item});
+  const _SeeProfileDialog({
+    required this.posterId,
+    required this.posterName,
+    this.posterEmail = '',
+    this.posterPhotoUrl,
+  });
 
   String _formatPhoneForDisplay(String rawPhone) {
     final trimmed = rawPhone.trim();
@@ -369,7 +399,7 @@ class _SeeProfileDialog extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final cardBg = isDark ? AppColors.darkCardSurface : AppColors.cardSurface;
     final onSurface = Theme.of(context).colorScheme.onSurface;
-    final canWatch = item.posterId.isNotEmpty && Firebase.apps.isNotEmpty;
+    final canWatch = posterId.isNotEmpty && Firebase.apps.isNotEmpty;
     final firestore = canWatch ? FirestoreService() : null;
 
     return Dialog(
@@ -380,23 +410,23 @@ class _SeeProfileDialog extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 380),
         child: StreamBuilder<AppUser?>(
-          stream: firestore?.watchUserProfile(item.posterId),
+          stream: firestore?.watchUserProfile(posterId),
           builder: (context, userSnap) {
             final user = userSnap.data;
             final displayName = (user?.displayName ?? '').trim().isNotEmpty
                 ? user!.displayName
-                : item.posterName;
+                : posterName;
             final email = (user?.email ?? '').trim().isNotEmpty
                 ? user!.email
-                : item.posterEmail;
+                : posterEmail;
             final photoUrl = (user?.photoUrl ?? '').trim().isNotEmpty
                 ? user!.photoUrl
-                : item.posterPhotoUrl;
+                : posterPhotoUrl;
             final phone = _formatPhoneForDisplay(user?.phoneNumber ?? '');
             final facebook = (user?.facebookLink ?? '').trim();
 
             return StreamBuilder<int>(
-              stream: firestore?.watchReturnedCountForUser(item.posterId),
+              stream: firestore?.watchReturnedCountForUser(posterId),
               builder: (context, countSnap) {
                 final returnedCount =
                     countSnap.data ?? (user?.itemsHelpedCount ?? 0);

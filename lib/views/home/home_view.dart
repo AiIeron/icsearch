@@ -22,6 +22,7 @@ class HomeView extends StatefulWidget {
   final VoidCallback? onOpenMyReports;
   final VoidCallback? onNotificationsTap;
   final VoidCallback? onOpenChats;
+  final ValueChanged<FoundItem>? onMessagePoster;
 
   const HomeView({
     super.key,
@@ -36,6 +37,7 @@ class HomeView extends StatefulWidget {
     this.onOpenMyReports,
     this.onNotificationsTap,
     this.onOpenChats,
+    this.onMessagePoster,
   });
 
   @override
@@ -254,6 +256,9 @@ class _HomeViewState extends State<HomeView> {
                                 currentUserEmail: widget.currentUserEmail,
                                 currentUserPhotoUrl: widget.photoUrl,
                                 onOpenMyReports: widget.onOpenMyReports,
+                                onMessagePoster: widget.onMessagePoster == null
+                                    ? null
+                                    : () => widget.onMessagePoster!(item),
                               ),
                             );
                           },

@@ -14,7 +14,9 @@ class MyReportsViewModel extends ChangeNotifier {
     List<FoundItem>? initialItems,
     List<ClaimRequest>? initialIncomingClaims,
     List<ClaimRequest>? initialSubmittedClaims,
-  }) : _firestoreService = firestoreService ?? FirestoreService() {
+  }) : _firestoreService = initialItems != null
+            ? firestoreService
+            : (firestoreService ?? FirestoreService()) {
     if (initialItems != null ||
         initialIncomingClaims != null ||
         initialSubmittedClaims != null) {
@@ -29,11 +31,13 @@ class MyReportsViewModel extends ChangeNotifier {
       return;
     }
 
-    _itemsSub = _firestoreService.watchItems().listen(
+    final service = _firestoreService!;
+    _itemsSub = service.watchItems().listen(
       (items) {
         _allMyItems = items
             .where((item) => item.posterId == currentUserId)
             .toList(growable: false);
+        _syncAutoArchivedItems(_allMyItems);
         _isLoading = false;
         _errorMessage = null;
         notifyListeners();
@@ -46,17 +50,17 @@ class MyReportsViewModel extends ChangeNotifier {
     );
 
     if (currentUserId.isNotEmpty) {
-      _incomingSub = _firestoreService.watchClaimsForPoster(currentUserId).listen(
+      _incomingSub = service.watchClaimsForPoster(currentUserId).listen(
         (claims) {
           _incomingClaims = claims;
           notifyListeners();
         },
         onError: (_) {},
       );
-      _submittedSub =
-          _firestoreService.watchClaimsByClaimant(currentUserId).listen(
+      _submittedSub = service.watchClaimsByClaimant(currentUserId).listen(
         (claims) {
           _submittedClaims = claims;
+          _syncAutoArchivedClaims(_submittedClaims);
           notifyListeners();
         },
         onError: (_) {},
@@ -65,7 +69,8 @@ class MyReportsViewModel extends ChangeNotifier {
   }
 
   final String currentUserId;
-  final FirestoreService _firestoreService;
+  final FirestoreService? _firestoreService;
+  final Set<String> _autoArchivedSyncIds = {};
 
   StreamSubscription<List<FoundItem>>? _itemsSub;
   StreamSubscription<List<ClaimRequest>>? _incomingSub;
@@ -126,18 +131,57 @@ class MyReportsViewModel extends ChangeNotifier {
       .toList(growable: false);
 
   List<FoundItem> get completedReports => _filteredMyItems
-      .where((item) => item.status == ItemStatus.returned)
+      .where(
+        (item) =>
+            item.status == ItemStatus.returned && !item.isArchivedOrExpired,
+      )
+      .toList(growable: false);
+
+  List<FoundItem> get archivedCompletedReports => _allMyItems
+      .where(
+        (item) =>
+            item.status == ItemStatus.returned && item.isArchivedOrExpired,
+      )
       .toList(growable: false);
 
   List<ClaimRequest> get submittedClaims {
     final q = _searchQuery.trim().toLowerCase();
     return _submittedClaims.where((claim) {
+      if (claim.isArchivedOrExpired) return false;
       if (q.isEmpty) return true;
       final haystack =
-          '${claim.itemName} ${claim.itemRoom} ${claim.status.label}'
+          '${claim.itemName} ${claim.itemRoom} ${claim.itemCategory} ${claim.posterName} ${claim.status.label}'
               .toLowerCase();
       return haystack.contains(q);
     }).toList(growable: false);
+  }
+
+  List<ClaimRequest> get archivedSubmittedClaims => _submittedClaims
+      .where((claim) => claim.isArchivedOrExpired)
+      .toList(growable: false);
+
+  void _syncAutoArchivedItems(List<FoundItem> items) {
+    final service = _firestoreService;
+    if (service == null) return;
+    for (final item in items) {
+      if (item.isAutoArchived &&
+          !item.isArchived &&
+          _autoArchivedSyncIds.add('item_${item.id}')) {
+        service.archiveFoundItem(item.id).catchError((_) {});
+      }
+    }
+  }
+
+  void _syncAutoArchivedClaims(List<ClaimRequest> claims) {
+    final service = _firestoreService;
+    if (service == null) return;
+    for (final claim in claims) {
+      if (claim.isAutoArchived &&
+          !claim.isArchived &&
+          _autoArchivedSyncIds.add('claim_${claim.id}')) {
+        service.archiveClaimRequest(claim.id).catchError((_) {});
+      }
+    }
   }
 
   int pendingClaimCountForItem(String itemId) {
@@ -216,7 +260,7 @@ class MyReportsViewModel extends ChangeNotifier {
     required bool approve,
     String? rejectionReason,
   }) {
-    return _firestoreService.reviewClaimRequest(
+    return (_firestoreService ?? FirestoreService()).reviewClaimRequest(
       claim: claim,
       approve: approve,
       rejectionReason: rejectionReason,
@@ -228,7 +272,7 @@ class MyReportsViewModel extends ChangeNotifier {
     required ItemStatus status,
     required String statusLabel,
   }) {
-    return _firestoreService.updateItemStatus(
+    return (_firestoreService ?? FirestoreService()).updateItemStatus(
       itemId: itemId,
       status: status,
       statusLabel: statusLabel,
@@ -236,11 +280,80 @@ class MyReportsViewModel extends ChangeNotifier {
   }
 
   Future<void> markAsReturned(String itemId) {
-    return _firestoreService.markItemAsReturned(itemId);
+    return (_firestoreService ?? FirestoreService()).markItemAsReturned(itemId);
+  }
+
+  Future<void> archiveReport(String itemId, {bool archived = true}) async {
+    if (_firestoreService != null) {
+      await _firestoreService.archiveFoundItem(itemId, archived: archived);
+    }
+    _allMyItems = _allMyItems
+        .map(
+          (item) => item.id == itemId
+              ? FoundItem(
+                  id: item.id,
+                  name: item.name,
+                  category: item.category,
+                  roomNumber: item.roomNumber,
+                  dateFound: item.dateFound,
+                  statusLabel: item.statusLabel,
+                  status: item.status,
+                  posterId: item.posterId,
+                  posterName: item.posterName,
+                  posterEmail: item.posterEmail,
+                  posterPhotoUrl: item.posterPhotoUrl,
+                  claimRequestCount: item.claimRequestCount,
+                  isArchived: archived,
+                  createdAt: item.createdAt,
+                  updatedAt: DateTime.now(),
+                  returnedAt: item.returnedAt,
+                  archivedAt: archived ? DateTime.now() : null,
+                )
+              : item,
+        )
+        .toList(growable: false);
+    notifyListeners();
+  }
+
+  Future<void> archiveClaim(String claimId, {bool archived = true}) async {
+    if (_firestoreService != null) {
+      await _firestoreService.archiveClaimRequest(claimId, archived: archived);
+    }
+    _submittedClaims = _submittedClaims
+        .map(
+          (claim) => claim.id == claimId
+              ? ClaimRequest(
+                  id: claim.id,
+                  itemId: claim.itemId,
+                  itemName: claim.itemName,
+                  itemRoom: claim.itemRoom,
+                  itemCategory: claim.itemCategory,
+                  itemStatusLabel: claim.itemStatusLabel,
+                  itemStatus: claim.itemStatus,
+                  posterId: claim.posterId,
+                  posterName: claim.posterName,
+                  claimantId: claim.claimantId,
+                  claimantName: claim.claimantName,
+                  claimantEmail: claim.claimantEmail,
+                  claimantPhotoUrl: claim.claimantPhotoUrl,
+                  contactInfo: claim.contactInfo,
+                  verificationDescription: claim.verificationDescription,
+                  proofImageData: claim.proofImageData,
+                  status: claim.status,
+                  rejectionReason: claim.rejectionReason,
+                  isArchived: archived,
+                  createdAt: claim.createdAt,
+                  updatedAt: DateTime.now(),
+                  archivedAt: archived ? DateTime.now() : null,
+                )
+              : claim,
+        )
+        .toList(growable: false);
+    notifyListeners();
   }
 
   Future<void> deleteReport(String itemId) {
-    return _firestoreService.deleteFoundItem(itemId);
+    return (_firestoreService ?? FirestoreService()).deleteFoundItem(itemId);
   }
 
   @override

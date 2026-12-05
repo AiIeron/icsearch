@@ -3,19 +3,24 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/common_widgets.dart';
+import '../../models/found_item.dart';
+import '../../viewmodels/my_reports_viewmodel.dart';
 import '../../viewmodels/user_profile_viewmodel.dart';
+import 'archive_lists_view.dart';
 
 // Profile screen matching the Figma My Profile format.
-// Edit Profile, Settings, and Logout are active; Contributions and
-// Claim History remain placeholders for future commits.
 class ProfileView extends StatelessWidget {
   final UserProfileViewModel viewModel;
+  final MyReportsViewModel? myReportsViewModel;
   final Future<void> Function() onSignOut;
+  final ValueChanged<ClaimRequest>? onMessagePoster;
 
   const ProfileView({
     super.key,
     required this.viewModel,
+    this.myReportsViewModel,
     required this.onSignOut,
+    this.onMessagePoster,
   });
 
   @override
@@ -128,7 +133,15 @@ class ProfileView extends StatelessWidget {
                         ),
                         chevronSize: 24,
                         label: 'Your Contributions',
-                        onTap: () {},
+                        onTap: myReportsViewModel == null
+                            ? null
+                            : () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => ContributionsView(
+                                      viewModel: myReportsViewModel!,
+                                    ),
+                                  ),
+                                ),
                       ),
                       CardActionRow(
                         key: const ValueKey('profile_claim_history_row'),
@@ -144,7 +157,18 @@ class ProfileView extends StatelessWidget {
                         ),
                         chevronSize: 24,
                         label: 'Claim History',
-                        onTap: () {},
+                        onTap: myReportsViewModel == null
+                            ? null
+                            : () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => ClaimHistoryView(
+                                      viewModel: myReportsViewModel!,
+                                      currentUserName: user.displayName,
+                                      currentUserEmail: user.email,
+                                      onMessagePoster: onMessagePoster,
+                                    ),
+                                  ),
+                                ),
                       ),
                     ],
                   ),

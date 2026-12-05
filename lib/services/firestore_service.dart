@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../models/app_user.dart';
+import '../models/chat_models.dart';
 import '../models/found_item.dart';
 
 // Firestore data access layer for users, found items, claim requests, and post reports.
@@ -24,6 +25,9 @@ class FirestoreService {
 
   CollectionReference<Map<String, dynamic>> get _locationsRef =>
       _firestore.collection('locations');
+
+  CollectionReference<Map<String, dynamic>> get _chatsRef =>
+      _firestore.collection('chats');
 
   // Fetches all floors from `locations` and their nested `rooms` subcollections.
   Future<List<LocationRoom>> fetchLocations() async {
@@ -210,7 +214,7 @@ class FirestoreService {
   }
 
   // Submits a claim request using a deterministic ID per `(itemId, claimantId)`
-  // so duplicate pending requests from double-taps cannot be created.
+  // makes it so duplicate pending requests from double-taps cannot be created.
   Future<void> submitClaimRequest({
     required FoundItem item,
     required String claimantId,
@@ -331,6 +335,7 @@ class FirestoreService {
         if (approve) {
           itemUpdates['status'] = ItemStatus.returned.storageKey;
           itemUpdates['statusLabel'] = ItemStatus.returned.defaultLabel;
+          itemUpdates['returnedAt'] = FieldValue.serverTimestamp();
         }
         tx.update(itemRef, itemUpdates);
       }
@@ -343,11 +348,19 @@ class FirestoreService {
     required ItemStatus status,
     required String statusLabel,
   }) {
-    return _itemsRef.doc(itemId).update({
+    final updates = <String, dynamic>{
       'status': status.storageKey,
       'statusLabel': statusLabel,
       'updatedAt': FieldValue.serverTimestamp(),
-    });
+    };
+    if (status == ItemStatus.returned) {
+      updates['returnedAt'] = FieldValue.serverTimestamp();
+    } else {
+      updates['isArchived'] = false;
+      updates['returnedAt'] = null;
+      updates['archivedAt'] = null;
+    }
+    return _itemsRef.doc(itemId).update(updates);
   }
 
   // Marks an item report as Returned directly by the original poster.
@@ -357,6 +370,162 @@ class FirestoreService {
       status: ItemStatus.returned,
       statusLabel: ItemStatus.returned.defaultLabel,
     );
+  }
+
+  // Archives or restores a completed item report.
+  Future<void> archiveFoundItem(String itemId, {bool archived = true}) {
+    return _itemsRef.doc(itemId).update({
+      'isArchived': archived,
+      'archivedAt': archived ? FieldValue.serverTimestamp() : null,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  // Archives or restores a non-pending claim request.
+  Future<void> archiveClaimRequest(String claimId, {bool archived = true}) {
+    return _claimsRef.doc(claimId).update({
+      'isArchived': archived,
+      'archivedAt': archived ? FieldValue.serverTimestamp() : null,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  // Streams all chats that include [userId], ordered newest-activity-first.
+  Stream<List<ChatThread>> watchChatsForUser(String userId) {
+    if (userId.isEmpty) return Stream.value(const []);
+    return _chatsRef
+        .where('participants', arrayContains: userId)
+        .snapshots()
+        .map((snap) {
+      final threads = snap.docs.map(ChatThread.fromFirestore).toList();
+      threads.sort((a, b) {
+        final aTime = a.lastMessageAt?.millisecondsSinceEpoch ?? 0;
+        final bTime = b.lastMessageAt?.millisecondsSinceEpoch ?? 0;
+        return bTime.compareTo(aTime);
+      });
+      return threads;
+    });
+  }
+
+  // Streams a single item report by ID for live status in chat rooms.
+  Stream<FoundItem?> watchItem(String itemId) {
+    if (itemId.isEmpty) return Stream.value(null);
+    return _itemsRef.doc(itemId).snapshots().map(
+          (doc) => doc.exists ? FoundItem.fromFirestore(doc) : null,
+        );
+  }
+
+  // Streams a specific claim request by `(itemId, seekerId)` if one exists.
+  Stream<ClaimRequest?> watchClaimForSeeker({
+    required String itemId,
+    required String seekerId,
+  }) {
+    if (itemId.isEmpty || seekerId.isEmpty) return Stream.value(null);
+    return _claimsRef.doc('${itemId}_$seekerId').snapshots().map(
+          (doc) => doc.exists ? ClaimRequest.fromFirestore(doc) : null,
+        );
+  }
+
+  // Opens an existing report-linked chat or creates it deterministically.
+  Future<ChatThread> openOrCreateChat({
+    required String itemId,
+    required String itemName,
+    required String itemRoom,
+    required String itemCategory,
+    required ItemStatus itemStatus,
+    required String itemStatusLabel,
+    required String posterId,
+    required String posterName,
+    String? posterPhotoUrl,
+    required String seekerId,
+    required String seekerName,
+    String? seekerPhotoUrl,
+  }) async {
+    final chatId = ChatThread.threadIdFor(itemId, seekerId);
+    final docRef = _chatsRef.doc(chatId);
+    final snap = await docRef.get();
+
+    if (!snap.exists) {
+      await docRef.set({
+        'itemId': itemId,
+        'itemName': itemName.trim(),
+        'itemRoom': itemRoom.trim(),
+        'itemCategory': itemCategory.trim(),
+        'itemStatus': itemStatus.storageKey,
+        'itemStatusLabel': itemStatusLabel.trim(),
+        'posterId': posterId,
+        'posterName': posterName.trim(),
+        'posterPhotoUrl': posterPhotoUrl,
+        'seekerId': seekerId,
+        'seekerName': seekerName.trim(),
+        'seekerPhotoUrl': seekerPhotoUrl,
+        'participants': [posterId, seekerId],
+        'lastMessage': '',
+        'lastMessageSenderId': '',
+        'unreadBy': <String>[],
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+        'lastMessageAt': FieldValue.serverTimestamp(),
+      });
+      final created = await docRef.get();
+      return ChatThread.fromFirestore(created);
+    }
+
+    return ChatThread.fromFirestore(snap);
+  }
+
+  // Streams messages inside a report-linked chat ordered oldest-to-newest.
+  Stream<List<ChatMessage>> watchMessages(String chatId) {
+    if (chatId.isEmpty) return Stream.value(const []);
+    return _chatsRef
+        .doc(chatId)
+        .collection('messages')
+        .orderBy('createdAt', descending: false)
+        .snapshots()
+        .map(
+          (snap) => snap.docs
+              .map(ChatMessage.fromFirestore)
+              .toList(growable: false),
+        );
+  }
+
+  // Sends a text or image message and updates the parent thread summary.
+  Future<void> sendMessage({
+    required ChatThread thread,
+    required String senderId,
+    String text = '',
+    String? imageData,
+  }) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty && (imageData == null || imageData.isEmpty)) return;
+
+    final chatRef = _chatsRef.doc(thread.id);
+    final messageRef = chatRef.collection('messages').doc();
+    final recipientId = thread.otherUserId(senderId);
+
+    final batch = _firestore.batch();
+    batch.set(messageRef, {
+      'senderId': senderId,
+      'text': trimmed,
+      'imageData': imageData,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    batch.update(chatRef, {
+      'lastMessage': trimmed.isNotEmpty ? trimmed : 'Sent a photo',
+      'lastMessageSenderId': senderId,
+      'lastMessageAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+      'unreadBy': FieldValue.arrayUnion([recipientId]),
+    });
+    await batch.commit();
+  }
+
+  // Marks all messages in [chatId] as read by [userId].
+  Future<void> markChatRead(String chatId, String userId) {
+    if (chatId.isEmpty || userId.isEmpty) return Future.value();
+    return _chatsRef.doc(chatId).update({
+      'unreadBy': FieldValue.arrayRemove([userId]),
+    });
   }
 
   // Deletes an item report owned by the current poster.

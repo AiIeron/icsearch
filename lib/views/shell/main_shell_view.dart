@@ -3,11 +3,13 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/widgets/common_widgets.dart';
 import '../../core/widgets/floating_nav_bar.dart';
 import '../../models/found_item.dart';
+import '../../viewmodels/chats_viewmodel.dart';
 import '../../viewmodels/home_viewmodel.dart';
 import '../../viewmodels/main_shell_viewmodel.dart';
 import '../../viewmodels/my_reports_viewmodel.dart';
 import '../../viewmodels/report_viewmodel.dart';
 import '../../viewmodels/user_profile_viewmodel.dart';
+import '../chats/chat_room_view.dart';
 import '../chats/chats_view.dart';
 import '../home/home_view.dart';
 import '../map/cics_map_view.dart';
@@ -25,6 +27,7 @@ class MainShellView extends StatefulWidget {
   final Future<void> Function() onSignOut;
   final MainShellViewModel? shellViewModel;
   final HomeViewModel? homeViewModel;
+  final ChatsViewModel? chatsViewModel;
   final ReportViewModel? reportViewModel;
   final MyReportsViewModel? myReportsViewModel;
   final UserProfileViewModel? userProfileViewModel;
@@ -38,6 +41,7 @@ class MainShellView extends StatefulWidget {
     required this.onSignOut,
     this.shellViewModel,
     this.homeViewModel,
+    this.chatsViewModel,
     this.reportViewModel,
     this.myReportsViewModel,
     this.userProfileViewModel,
@@ -50,11 +54,13 @@ class MainShellView extends StatefulWidget {
 class _MainShellViewState extends State<MainShellView> {
   late final MainShellViewModel _shellViewModel;
   late final HomeViewModel _homeViewModel;
+  late final ChatsViewModel _chatsViewModel;
   late final ReportViewModel _reportViewModel;
   late final MyReportsViewModel _myReportsViewModel;
   late final UserProfileViewModel _userProfileViewModel;
   late final bool _ownsShellVm;
   late final bool _ownsHomeVm;
+  late final bool _ownsChatsVm;
   late final bool _ownsReportVm;
   late final bool _ownsMyReportsVm;
   late final bool _ownsUserProfileVm;
@@ -64,6 +70,7 @@ class _MainShellViewState extends State<MainShellView> {
     super.initState();
     _ownsShellVm = widget.shellViewModel == null;
     _ownsHomeVm = widget.homeViewModel == null;
+    _ownsChatsVm = widget.chatsViewModel == null;
     _ownsReportVm = widget.reportViewModel == null;
     _ownsMyReportsVm = widget.myReportsViewModel == null;
     _ownsUserProfileVm = widget.userProfileViewModel == null;
@@ -78,6 +85,8 @@ class _MainShellViewState extends State<MainShellView> {
         );
     _homeViewModel = widget.homeViewModel ??
         HomeViewModel(currentUserId: widget.uid);
+    _chatsViewModel = widget.chatsViewModel ??
+        ChatsViewModel(currentUserId: widget.uid);
     _reportViewModel = widget.reportViewModel ??
         ReportViewModel(
           userId: widget.uid,
@@ -104,6 +113,7 @@ class _MainShellViewState extends State<MainShellView> {
     _userProfileViewModel.removeListener(_syncReadNotifications);
     if (_ownsShellVm) _shellViewModel.dispose();
     if (_ownsHomeVm) _homeViewModel.dispose();
+    if (_ownsChatsVm) _chatsViewModel.dispose();
     if (_ownsReportVm) _reportViewModel.dispose();
     if (_ownsMyReportsVm) _myReportsViewModel.dispose();
     if (_ownsUserProfileVm) _userProfileViewModel.dispose();
@@ -115,10 +125,75 @@ class _MainShellViewState extends State<MainShellView> {
       MaterialPageRoute<void>(
         builder: (_) => ProfileView(
           viewModel: _userProfileViewModel,
+          myReportsViewModel: _myReportsViewModel,
           onSignOut: widget.onSignOut,
+          onMessagePoster: (claim) => _openChatForClaim(context, claim),
         ),
       ),
     );
+  }
+
+  Future<void> _openChatForItem(BuildContext context, FoundItem item) async {
+    final user = _userProfileViewModel.user;
+    try {
+      final thread = await _chatsViewModel.openOrCreateForItem(
+        item: item,
+        seekerId: widget.uid,
+        seekerName: user.displayName,
+        seekerPhotoUrl: user.photoUrl,
+      );
+      if (!context.mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ChatRoomView(
+            thread: thread,
+            currentUserId: widget.uid,
+            currentUserName: user.displayName,
+            currentUserEmail: user.email,
+            currentUserPhotoUrl: user.photoUrl,
+            myReportsViewModel: _myReportsViewModel,
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      await AppPrompt.showError(
+        context,
+        title: 'Chat Unavailable',
+        message: 'Could not open chat. ($e)',
+      );
+    }
+  }
+
+  Future<void> _openChatForClaim(
+    BuildContext context,
+    ClaimRequest claim,
+  ) async {
+    final user = _userProfileViewModel.user;
+    try {
+      final thread = await _chatsViewModel.openOrCreateForClaim(claim: claim);
+      if (!context.mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ChatRoomView(
+            thread: thread,
+            currentUserId: widget.uid,
+            currentUserName: user.displayName,
+            currentUserEmail: user.email,
+            currentUserPhotoUrl: user.photoUrl,
+            myReportsViewModel: _myReportsViewModel,
+            initialClaim: claim,
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      await AppPrompt.showError(
+        context,
+        title: 'Chat Unavailable',
+        message: 'Could not open chat. ($e)',
+      );
+    }
   }
 
   void _openNotificationsPanel(BuildContext context) {
@@ -172,8 +247,15 @@ class _MainShellViewState extends State<MainShellView> {
                       _shellViewModel.selectTab(NavTab.myReports),
                   onNotificationsTap: () => _openNotificationsPanel(context),
                   onOpenChats: () => _shellViewModel.selectTab(NavTab.chats),
+                  onMessagePoster: (item) => _openChatForItem(context, item),
                 ),
-                const ChatsView(),
+                ChatsView(
+                  viewModel: _chatsViewModel,
+                  currentUserName: user.displayName,
+                  currentUserEmail: user.email,
+                  currentUserPhotoUrl: user.photoUrl,
+                  myReportsViewModel: _myReportsViewModel,
+                ),
                 ReportSubmissionView(
                   viewModel: _reportViewModel,
                   onBackToHome: () => _shellViewModel.selectTab(NavTab.home),
@@ -181,11 +263,16 @@ class _MainShellViewState extends State<MainShellView> {
                 ),
                 MyReportsView(
                   viewModel: _myReportsViewModel,
+                  currentUserName: user.displayName,
+                  currentUserEmail: user.email,
                   photoUrl: user.photoUrl,
                   notificationsEnabled: notificationsEnabled,
                   unreadNotifications: unreadBadge,
                   onNotificationsTap: () => _openNotificationsPanel(context),
                   onProfileTap: () => _openProfile(context),
+                  onMessagePoster: (claim) => _openChatForClaim(context, claim),
+                  onMessageClaimant: (claim) =>
+                      _openChatForClaim(context, claim),
                 ),
                 CicsMapView(
                   photoUrl: user.photoUrl,

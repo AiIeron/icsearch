@@ -920,3 +920,99 @@ class CardActionRow extends StatelessWidget {
     );
   }
 }
+
+// Shared moderation flag dialog used by ItemDetailsSheet and ClaimDetailsSheet 
+// this is used in reporting posts (open-ended, for students to see if may mali sa post like troll posts, etc.)
+Future<void> showReportPostDialog(
+  BuildContext context, {
+  required String itemId,
+  required String itemName,
+  String itemCategory = '',
+  String itemRoom = '',
+  String posterId = '',
+  String posterName = '',
+  String posterEmail = '',
+  required String reporterId,
+  String reporterName = '',
+  required String reporterEmail,
+  FirestoreService? firestoreService,
+}) async {
+  final reasonController = TextEditingController();
+  String? errorText;
+  final reason = await AppPrompt.showAnimatedDialog<String>(
+    context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDialogState) => AlertDialog(
+        backgroundColor: Theme.of(ctx).brightness == Brightness.dark
+            ? AppColors.darkCardSurface
+            : AppColors.cardSurface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Text('Report Post'),
+        content: TextField(
+          controller: reasonController,
+          maxLines: 3,
+          onChanged: (_) {
+            if (errorText != null) {
+              setDialogState(() => errorText = null);
+            }
+          },
+          decoration: InputDecoration(
+            hintText: 'Why are you reporting this post?',
+            errorText: errorText,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              final text = reasonController.text.trim();
+              if (text.isEmpty) {
+                setDialogState(
+                  () => errorText = 'Please enter a reason before submitting.',
+                );
+                return;
+              }
+              Navigator.of(ctx).pop(text);
+            },
+            child: const Text('Submit'),
+          ),
+        ],
+      ),
+    ),
+  );
+  reasonController.dispose();
+
+  if (reason == null || !context.mounted) return;
+  try {
+    await (firestoreService ?? FirestoreService()).reportPost(
+      itemId: itemId,
+      itemName: itemName,
+      itemCategory: itemCategory,
+      itemRoom: itemRoom,
+      posterId: posterId,
+      posterName: posterName,
+      posterEmail: posterEmail,
+      reporterId: reporterId,
+      reporterName: reporterName,
+      reporterEmail: reporterEmail,
+      reason: reason,
+    );
+    if (!context.mounted) return;
+    await AppPrompt.showSuccess(
+      context,
+      title: 'Post Reported',
+      message: 'Thank you. Your report has been sent to admins for review.',
+    );
+  } catch (e) {
+    if (!context.mounted) return;
+    await AppPrompt.showError(
+      context,
+      title: 'Report Failed',
+      message: 'Could not submit post report. ($e)',
+    );
+  }
+}
