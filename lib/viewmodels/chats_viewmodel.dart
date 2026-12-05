@@ -6,11 +6,11 @@ import '../models/chat_models.dart';
 import '../models/found_item.dart';
 import '../services/firestore_service.dart';
 
-// Filter options for the Chats list screen to help user understand which is which
+// Filter options for the Chats list screen to help user understand which is which.
 enum ChatFilter {
   all('All'),
   claiming('Claiming'),
-  myReports('My Reports'),
+  activity('Activity'),
   unread('Unread');
 
   final String label;
@@ -62,6 +62,9 @@ class ChatsViewModel extends ChangeNotifier {
   String _searchQuery = '';
   ChatFilter _filter = ChatFilter.all;
 
+  List<ChatThread> get allThreads => _threads
+      .where((thread) => !thread.isHiddenFor(currentUserId))
+      .toList(growable: false);
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
   String get searchQuery => _searchQuery;
@@ -72,10 +75,11 @@ class ChatsViewModel extends ChangeNotifier {
   List<ChatThread> get filteredThreads {
     final q = _searchQuery.trim().toLowerCase();
     return _threads.where((thread) {
+      if (thread.isHiddenFor(currentUserId)) return false;
       switch (_filter) {
         case ChatFilter.claiming:
           if (thread.seekerId != currentUserId) return false;
-        case ChatFilter.myReports:
+        case ChatFilter.activity:
           if (thread.posterId != currentUserId) return false;
         case ChatFilter.unread:
           if (!thread.isUnreadFor(currentUserId)) return false;
@@ -132,6 +136,7 @@ class ChatsViewModel extends ChangeNotifier {
       seekerId: seekerId,
       seekerName: seekerName,
       seekerPhotoUrl: seekerPhotoUrl,
+      viewerUserId: currentUserId,
     );
   }
 
@@ -152,7 +157,45 @@ class ChatsViewModel extends ChangeNotifier {
       seekerId: claim.claimantId,
       seekerName: claim.claimantName,
       seekerPhotoUrl: claim.claimantPhotoUrl,
+      viewerUserId: currentUserId,
     );
+  }
+
+  Future<void> deleteChat(String chatId) async {
+    await (_firestoreService ?? FirestoreService()).deleteChatForUser(
+      chatId,
+      currentUserId,
+    );
+    _threads = _threads
+        .map(
+          (thread) => thread.id == chatId
+              ? ChatThread(
+                  id: thread.id,
+                  itemId: thread.itemId,
+                  itemName: thread.itemName,
+                  itemRoom: thread.itemRoom,
+                  itemCategory: thread.itemCategory,
+                  itemStatus: thread.itemStatus,
+                  itemStatusLabel: thread.itemStatusLabel,
+                  posterId: thread.posterId,
+                  posterName: thread.posterName,
+                  posterPhotoUrl: thread.posterPhotoUrl,
+                  seekerId: thread.seekerId,
+                  seekerName: thread.seekerName,
+                  seekerPhotoUrl: thread.seekerPhotoUrl,
+                  participants: thread.participants,
+                  lastMessage: thread.lastMessage,
+                  lastMessageSenderId: thread.lastMessageSenderId,
+                  lastMessageAt: thread.lastMessageAt,
+                  unreadBy: thread.unreadBy
+                      .where((uid) => uid != currentUserId)
+                      .toList(growable: false),
+                  hiddenFor: {...thread.hiddenFor, currentUserId}.toList(),
+                )
+              : thread,
+        )
+        .toList(growable: false);
+    notifyListeners();
   }
 
   @override

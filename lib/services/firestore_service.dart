@@ -68,6 +68,25 @@ class FirestoreService {
         );
   }
 
+  // Backfills the user's Google profile picture when Firestore is missing it.
+  Future<void> syncGoogleDefaultPhoto({
+    required String uid,
+    required String googlePhotoUrl,
+    required bool updateActivePhoto,
+  }) {
+    final trimmed = googlePhotoUrl.trim();
+    if (uid.isEmpty || trimmed.isEmpty) return Future.value();
+    final updates = <String, dynamic>{
+      'uid': uid,
+      'googlePhotoUrl': trimmed,
+      'updatedAt': FieldValue.serverTimestamp(),
+    };
+    if (updateActivePhoto) {
+      updates['photoUrl'] = trimmed;
+    }
+    return _usersRef.doc(uid).set(updates, SetOptions(merge: true));
+  }
+
   // Persists editable fields of the user's profile and syncs posterPhotoUrl on existing items.
   Future<void> updateUserProfile({
     required String uid,
@@ -440,6 +459,7 @@ class FirestoreService {
     required String seekerId,
     required String seekerName,
     String? seekerPhotoUrl,
+    String? viewerUserId,
   }) async {
     final chatId = ChatThread.threadIdFor(itemId, seekerId);
     final docRef = _chatsRef.doc(chatId);
@@ -463,6 +483,7 @@ class FirestoreService {
         'lastMessage': '',
         'lastMessageSenderId': '',
         'unreadBy': <String>[],
+        'hiddenFor': <String>[],
         'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
         'lastMessageAt': FieldValue.serverTimestamp(),
@@ -471,7 +492,17 @@ class FirestoreService {
       return ChatThread.fromFirestore(created);
     }
 
-    return ChatThread.fromFirestore(snap);
+    final existing = ChatThread.fromFirestore(snap);
+    final unhideId = viewerUserId ?? '';
+    if (unhideId.isNotEmpty && existing.isHiddenFor(unhideId)) {
+      await docRef.update({
+        'hiddenFor': FieldValue.arrayRemove([unhideId]),
+      });
+      final fresh = await docRef.get();
+      return ChatThread.fromFirestore(fresh);
+    }
+
+    return existing;
   }
 
   // Streams messages inside a report-linked chat ordered oldest-to-newest.
@@ -516,6 +547,7 @@ class FirestoreService {
       'lastMessageAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
       'unreadBy': FieldValue.arrayUnion([recipientId]),
+      'hiddenFor': <String>[],
     });
     await batch.commit();
   }
@@ -524,6 +556,15 @@ class FirestoreService {
   Future<void> markChatRead(String chatId, String userId) {
     if (chatId.isEmpty || userId.isEmpty) return Future.value();
     return _chatsRef.doc(chatId).update({
+      'unreadBy': FieldValue.arrayRemove([userId]),
+    });
+  }
+
+  // Hides a chat conversation only for [userId]; a new message unhides it again.
+  Future<void> deleteChatForUser(String chatId, String userId) {
+    if (chatId.isEmpty || userId.isEmpty) return Future.value();
+    return _chatsRef.doc(chatId).update({
+      'hiddenFor': FieldValue.arrayUnion([userId]),
       'unreadBy': FieldValue.arrayRemove([userId]),
     });
   }

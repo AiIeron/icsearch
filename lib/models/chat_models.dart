@@ -22,6 +22,7 @@ class ChatThread {
   final String lastMessageSenderId;
   final DateTime? lastMessageAt;
   final List<String> unreadBy;
+  final List<String> hiddenFor;
 
   const ChatThread({
     required this.id,
@@ -42,6 +43,7 @@ class ChatThread {
     this.lastMessageSenderId = '',
     this.lastMessageAt,
     this.unreadBy = const [],
+    this.hiddenFor = const [],
   });
 
   static String threadIdFor(String itemId, String seekerId) =>
@@ -59,6 +61,8 @@ class ChatThread {
       currentUid == posterId ? seekerPhotoUrl : posterPhotoUrl;
 
   bool isUnreadFor(String uid) => unreadBy.contains(uid);
+
+  bool isHiddenFor(String uid) => hiddenFor.contains(uid);
 
   factory ChatThread.fromFirestore(
     DocumentSnapshot<Map<String, dynamic>> doc,
@@ -93,6 +97,7 @@ class ChatThread {
       lastMessageSenderId: (data['lastMessageSenderId'] ?? '') as String,
       lastMessageAt: lastAt is Timestamp ? lastAt.toDate() : null,
       unreadBy: List<String>.from((data['unreadBy'] as List?) ?? const []),
+      hiddenFor: List<String>.from((data['hiddenFor'] as List?) ?? const []),
     );
   }
 }

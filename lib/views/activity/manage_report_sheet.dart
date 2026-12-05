@@ -5,13 +5,13 @@ import '../../core/theme/app_colors.dart';
 import '../../core/widgets/common_widgets.dart';
 import '../../core/widgets/item_widgets.dart';
 import '../../models/found_item.dart';
-import '../../viewmodels/my_reports_viewmodel.dart';
+import '../../viewmodels/activity_viewmodel.dart';
 
 // Opens the poster's report management & claim request review popup dialog.
 Future<void> showManageReportSheet(
   BuildContext context, {
   required FoundItem item,
-  required MyReportsViewModel viewModel,
+  required ActivityViewModel viewModel,
   ValueChanged<ClaimRequest>? onMessageClaimant,
 }) {
   return AppPrompt.showAnimatedDialog<void>(
@@ -41,7 +41,7 @@ Future<void> showManageReportSheet(
 
 class _ManageReportSheet extends StatefulWidget {
   final FoundItem item;
-  final MyReportsViewModel viewModel;
+  final ActivityViewModel viewModel;
   final ValueChanged<ClaimRequest>? onMessageClaimant;
 
   const _ManageReportSheet({
@@ -702,6 +702,16 @@ class _ClaimRequestCard extends StatelessWidget {
     final hasProof =
         claim.proofImageData != null && claim.proofImageData!.isNotEmpty;
 
+    void openClaimantProfile() {
+      showPosterProfileDialog(
+        context,
+        posterId: claim.claimantId,
+        posterName: claim.claimantName,
+        posterEmail: claim.claimantEmail,
+        posterPhotoUrl: claim.claimantPhotoUrl,
+      );
+    }
+
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -722,6 +732,7 @@ class _ClaimRequestCard extends StatelessWidget {
             iconColor: isDark
                 ? AppColors.darkTextSecondary
                 : const Color(0xFF525252),
+            onTap: openClaimantProfile,
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -731,16 +742,24 @@ class _ClaimRequestCard extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        claim.claimantName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.mainRed,
-                          decoration: TextDecoration.underline,
-                          decorationColor: AppColors.mainRed,
+                      child: InkWell(
+                        key: ValueKey('claimant_profile_${claim.id}'),
+                        onTap: openClaimantProfile,
+                        borderRadius: BorderRadius.circular(6),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 2),
+                          child: Text(
+                            claim.claimantName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.mainRed,
+                              decoration: TextDecoration.underline,
+                              decorationColor: AppColors.mainRed,
+                            ),
+                          ),
                         ),
                       ),
                     ),

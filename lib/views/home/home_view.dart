@@ -8,7 +8,7 @@ import '../../models/found_item.dart';
 import '../../viewmodels/home_viewmodel.dart';
 import '../items/item_details_sheet.dart';
 
-// Home screen displaying the crimson header, greeting, search bar,
+// Home screen displaying the red header, greeting, search bar,
 // category filter strip, and 2-column recent finds grid.
 class HomeView extends StatefulWidget {
   final HomeViewModel viewModel;
@@ -19,7 +19,7 @@ class HomeView extends StatefulWidget {
   final String? photoUrl;
   final bool notificationsEnabled;
   final VoidCallback? onProfileTap;
-  final VoidCallback? onOpenMyReports;
+  final VoidCallback? onOpenActivity;
   final VoidCallback? onNotificationsTap;
   final VoidCallback? onOpenChats;
   final ValueChanged<FoundItem>? onMessagePoster;
@@ -34,7 +34,7 @@ class HomeView extends StatefulWidget {
     this.photoUrl,
     this.notificationsEnabled = true,
     this.onProfileTap,
-    this.onOpenMyReports,
+    this.onOpenActivity,
     this.onNotificationsTap,
     this.onOpenChats,
     this.onMessagePoster,
@@ -91,7 +91,7 @@ class _HomeViewState extends State<HomeView> {
         widget.viewModel.markNotificationRead(notification.id);
         Navigator.of(context).pop();
         if (notification.type == NotificationType.newClaimRequest) {
-          widget.onOpenMyReports?.call();
+          widget.onOpenActivity?.call();
         } else if (notification.type == NotificationType.newMessage) {
           widget.onOpenChats?.call();
         }
@@ -255,7 +255,7 @@ class _HomeViewState extends State<HomeView> {
                                 currentUserName: widget.currentUserName,
                                 currentUserEmail: widget.currentUserEmail,
                                 currentUserPhotoUrl: widget.photoUrl,
-                                onOpenMyReports: widget.onOpenMyReports,
+                                onOpenActivity: widget.onOpenActivity,
                                 onMessagePoster: widget.onMessagePoster == null
                                     ? null
                                     : () => widget.onMessagePoster!(item),

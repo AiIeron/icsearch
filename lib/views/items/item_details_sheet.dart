@@ -15,7 +15,7 @@ Future<void> showItemDetailsSheet(
   required String currentUserEmail,
   String? currentUserPhotoUrl,
   FirestoreService? firestoreService,
-  VoidCallback? onOpenMyReports,
+  VoidCallback? onOpenActivity,
   VoidCallback? onMessagePoster,
 }) {
   return AppPrompt.showAnimatedDialog<void>(
@@ -38,7 +38,7 @@ Future<void> showItemDetailsSheet(
             currentUserEmail: currentUserEmail,
             currentUserPhotoUrl: currentUserPhotoUrl,
             firestoreService: firestoreService,
-            onOpenMyReports: onOpenMyReports,
+            onOpenActivity: onOpenActivity,
             onMessagePoster: onMessagePoster,
           ),
         ),
@@ -82,7 +82,7 @@ class _ItemDetailsSheet extends StatelessWidget {
   final String currentUserEmail;
   final String? currentUserPhotoUrl;
   final FirestoreService? firestoreService;
-  final VoidCallback? onOpenMyReports;
+  final VoidCallback? onOpenActivity;
   final VoidCallback? onMessagePoster;
 
   const _ItemDetailsSheet({
@@ -92,23 +92,23 @@ class _ItemDetailsSheet extends StatelessWidget {
     required this.currentUserEmail,
     this.currentUserPhotoUrl,
     this.firestoreService,
-    this.onOpenMyReports,
+    this.onOpenActivity,
     this.onMessagePoster,
   });
 
   Future<void> _handleClaimTap(BuildContext context) async {
+    if (item.posterId == currentUserId) {
+      Navigator.of(context).pop();
+      onOpenActivity?.call();
+      return;
+    }
+
     if (item.status == ItemStatus.returned) {
       await AppPrompt.showInfo(
         context,
         title: 'Item Already Returned',
         message: 'This found item has already been returned to its owner.',
       );
-      return;
-    }
-
-    if (item.posterId == currentUserId) {
-      Navigator.of(context).pop();
-      onOpenMyReports?.call();
       return;
     }
 
@@ -176,7 +176,7 @@ class _ItemDetailsSheet extends StatelessWidget {
           ),
           Text(
             isOwnPost
-                ? 'This is your posted report. Open My Reports to manage claims or update its status.'
+                ? 'This is your posted report. Open Activity to manage claims or update its status.'
                 : 'Check out what it is, where it’s found, who found it, and see if you want to claim or message the poster!',
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   fontSize: 12,
@@ -216,7 +216,7 @@ class _ItemDetailsSheet extends StatelessWidget {
                   key: const ValueKey('details_claim_action'),
                   icon: Icons.assignment_outlined,
                   label: isOwnPost
-                      ? 'Manage in My Reports'
+                      ? 'Manage in Activity'
                       : 'Claim this item',
                   onTap: () => _handleClaimTap(context),
                 ),

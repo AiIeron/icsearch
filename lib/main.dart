@@ -119,7 +119,7 @@ class _AuthenticatedMaterialAppState extends State<_AuthenticatedMaterialApp> {
   @override
   void didUpdateWidget(covariant _AuthenticatedMaterialApp oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.uid != widget.uid) {
+    if (oldWidget.uid != widget.uid || oldWidget.photoUrl != widget.photoUrl) {
       _userProfileViewModel.dispose();
       _userProfileViewModel = _createProfileVm();
     }

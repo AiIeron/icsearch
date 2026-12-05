@@ -48,14 +48,20 @@ class AppUser {
   }
 
   factory AppUser.fromMap(String uid, Map<String, dynamic> data) {
+    final rawPhoto = (data['photoUrl'] as String? ?? '').trim();
+    final rawGooglePhoto = (data['googlePhotoUrl'] as String? ?? '').trim();
+    final resolvedPhoto = rawPhoto.isNotEmpty
+        ? rawPhoto
+        : (rawGooglePhoto.isNotEmpty ? rawGooglePhoto : null);
+
     return AppUser(
       uid: uid,
       email: (data['email'] ?? '') as String,
       displayName: (data['displayName'] ?? '') as String,
       firstName: (data['firstName'] ?? '') as String,
       lastName: (data['lastName'] ?? '') as String,
-      photoUrl: (data['photoUrl'] as String?) ?? (data['googlePhotoUrl'] as String?),
-      googlePhotoUrl: data['googlePhotoUrl'] as String?,
+      photoUrl: resolvedPhoto,
+      googlePhotoUrl: rawGooglePhoto.isNotEmpty ? rawGooglePhoto : null,
       phoneNumber: (data['phoneNumber'] ?? '') as String,
       facebookLink: (data['facebookLink'] ?? '') as String,
       itemsHelpedCount: (data['itemsHelpedCount'] as num?)?.toInt() ?? 0,

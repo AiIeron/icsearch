@@ -4,12 +4,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/common_widgets.dart';
+import '../../core/widgets/item_widgets.dart';
 import '../../models/chat_models.dart';
 import '../../models/found_item.dart';
 import '../../services/firestore_service.dart';
-import '../../viewmodels/my_reports_viewmodel.dart';
+import '../../viewmodels/activity_viewmodel.dart';
 import '../items/item_details_sheet.dart';
-import '../my_reports/manage_report_sheet.dart';
+import '../activity/manage_report_sheet.dart';
 
 // Expanded report-linked chat room
 // Chat frames for both Poster and Seeker views.
@@ -19,7 +20,7 @@ class ChatRoomView extends StatefulWidget {
   final String currentUserName;
   final String currentUserEmail;
   final String? currentUserPhotoUrl;
-  final MyReportsViewModel? myReportsViewModel;
+  final ActivityViewModel? activityViewModel;
   final FirestoreService? firestoreService;
   final List<ChatMessage>? initialMessages;
   final ClaimRequest? initialClaim;
@@ -31,7 +32,7 @@ class ChatRoomView extends StatefulWidget {
     this.currentUserName = 'Thomasian',
     this.currentUserEmail = '',
     this.currentUserPhotoUrl,
-    this.myReportsViewModel,
+    this.activityViewModel,
     this.firestoreService,
     this.initialMessages,
     this.initialClaim,
@@ -215,11 +216,11 @@ class _ChatRoomViewState extends State<ChatRoomView> {
   void _openReportSummary(BuildContext context, FoundItem? liveItem) {
     final resolved = _resolvedItem(liveItem);
     if (widget.thread.isPoster(widget.currentUserId) &&
-        widget.myReportsViewModel != null) {
+        widget.activityViewModel != null) {
       showManageReportSheet(
         context,
         item: resolved,
-        viewModel: widget.myReportsViewModel!,
+        viewModel: widget.activityViewModel!,
       );
       return;
     }
@@ -247,29 +248,39 @@ class _ChatRoomViewState extends State<ChatRoomView> {
       appBar: AppBar(
         titleSpacing: 0,
         centerTitle: false,
-        title: Row(
-          children: [
-            LiveUserAvatar(
-              userId: otherId,
-              fallbackPhotoUrl: otherPhoto,
-              size: 36,
-              backgroundColor: const Color(0xFFEAEAEA),
-              iconColor: AppColors.mainRed,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                otherName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
+        title: InkWell(
+          key: const ValueKey('chat_room_other_profile'),
+          onTap: () => showPosterProfileDialog(
+            context,
+            posterId: otherId,
+            posterName: otherName,
+            posterPhotoUrl: otherPhoto,
+          ),
+          borderRadius: BorderRadius.circular(10),
+          child: Row(
+            children: [
+              LiveUserAvatar(
+                userId: otherId,
+                fallbackPhotoUrl: otherPhoto,
+                size: 36,
+                backgroundColor: const Color(0xFFEAEAEA),
+                iconColor: AppColors.mainRed,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  otherName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
       body: Column(

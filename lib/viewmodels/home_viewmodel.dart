@@ -18,7 +18,7 @@ class HomeCategoryChip {
 }
 
 // ViewModel managing the Home page recent finds from Firestore, search query,
-// filters, and notifications (strictly new messages and new claim requests).
+// filters, and notifications, only new messages and claim requests.
 class HomeViewModel extends ChangeNotifier {
   HomeViewModel({
     this.currentUserId = '',
@@ -131,6 +131,31 @@ class HomeViewModel extends ChangeNotifier {
   String get selectedCategory => _selectedCategory;
   ItemStatus? get selectedStatus => _selectedStatus;
   bool get hasAnyItems => _allItems.isNotEmpty;
+
+  // Normalizes a room label such as "Room 1701" or "1701" to a comparable key.
+  static String normalizeRoomKey(String raw) {
+    final trimmed = raw.trim().toLowerCase();
+    if (trimmed.startsWith('room ')) {
+      return trimmed.substring(5).trim();
+    }
+    return trimmed;
+  }
+
+  // Returns non-returned found items matching any of [roomAliases].
+  List<FoundItem> itemsForRoom(Iterable<String> roomAliases) {
+    final keys = roomAliases
+        .map(normalizeRoomKey)
+        .where((k) => k.isNotEmpty)
+        .toSet();
+    if (keys.isEmpty) return const [];
+    return _allItems
+        .where(
+          (item) =>
+              item.status != ItemStatus.returned &&
+              keys.contains(normalizeRoomKey(item.roomNumber)),
+        )
+        .toList(growable: false);
+  }
 
   // Stores and returns only new messages and new claim requests on reports.
   List<AppNotification> get notifications {

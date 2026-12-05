@@ -4,17 +4,22 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/common_widgets.dart';
 import '../../core/widgets/search_filter_bar.dart';
+import '../../models/chat_models.dart';
+import '../../viewmodels/activity_viewmodel.dart';
 import '../../viewmodels/chats_viewmodel.dart';
-import '../../viewmodels/my_reports_viewmodel.dart';
 import 'chat_room_view.dart';
 
-// Chats tab displaying report-linked conversations
+// Chats tab displaying report-linked conversation.
 class ChatsView extends StatefulWidget {
   final ChatsViewModel viewModel;
   final String currentUserName;
   final String currentUserEmail;
   final String? currentUserPhotoUrl;
-  final MyReportsViewModel? myReportsViewModel;
+  final bool notificationsEnabled;
+  final int unreadNotifications;
+  final VoidCallback? onNotificationsTap;
+  final VoidCallback? onProfileTap;
+  final ActivityViewModel? activityViewModel;
 
   const ChatsView({
     super.key,
@@ -22,7 +27,11 @@ class ChatsView extends StatefulWidget {
     this.currentUserName = 'Thomasian',
     this.currentUserEmail = '',
     this.currentUserPhotoUrl,
-    this.myReportsViewModel,
+    this.notificationsEnabled = true,
+    this.unreadNotifications = 0,
+    this.onNotificationsTap,
+    this.onProfileTap,
+    this.activityViewModel,
   });
 
   @override
@@ -108,6 +117,54 @@ class _ChatsViewState extends State<ChatsView> {
     );
   }
 
+  Future<void> _confirmAndDeleteChat(
+    BuildContext context,
+    ChatThread thread,
+    String otherName,
+  ) async {
+    final confirm = await AppPrompt.showAnimatedDialog<bool>(
+      context,
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        return AlertDialog(
+          backgroundColor:
+              isDark ? AppColors.darkCardSurface : AppColors.cardSurface,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+          title: const Text('Delete Conversation?'),
+          content: Text(
+            'Remove your conversation with $otherName about "${thread.itemName}" from your chats? It will reappear if they message you again.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              key: ValueKey('confirm_delete_chat_${thread.id}'),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Delete'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirm != true || !context.mounted) return;
+    try {
+      await widget.viewModel.deleteChat(thread.id);
+    } catch (e) {
+      if (!context.mounted) return;
+      await AppPrompt.showError(
+        context,
+        title: 'Delete Failed',
+        message: 'Could not delete conversation. ($e)',
+      );
+    }
+  }
+
   String _formatTime(DateTime? dt) {
     if (dt == null) return '';
     final now = DateTime.now();
@@ -119,9 +176,11 @@ class _ChatsViewState extends State<ChatsView> {
 
   @override
   Widget build(BuildContext context) {
+    final badgeCount =
+        widget.notificationsEnabled ? widget.unreadNotifications : 0;
+
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(title: const Text('Chats')),
       body: ListenableBuilder(
         listenable: widget.viewModel,
         builder: (context, _) {
@@ -130,20 +189,41 @@ class _ChatsViewState extends State<ChatsView> {
 
           return Column(
             children: [
+              ICSearchHeader(
+                photoUrl: widget.currentUserPhotoUrl,
+                unreadNotifications: badgeCount,
+                onNotificationsTap: widget.onNotificationsTap,
+                onProfileTap: widget.onProfileTap,
+              ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-                child: SearchFilterBar(
-                  inputKey: const ValueKey('chats_search_input'),
-                  filterButtonKey: const ValueKey('chats_filter_button'),
-                  controller: _searchController,
-                  hintText: 'Search chats',
-                  hasActiveFilter: vm.filter != ChatFilter.all,
-                  onChanged: vm.setSearchQuery,
-                  onFilterTap: () => _showFilterSheet(context),
-                  onClearTap: () {
-                    _searchController.clear();
-                    vm.setSearchQuery('');
-                  },
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Chats',
+                      style: Theme.of(context).textTheme.headlineMedium,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Message posters and claimers about found items.',
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                    const SizedBox(height: 16),
+                    SearchFilterBar(
+                      inputKey: const ValueKey('chats_search_input'),
+                      filterButtonKey: const ValueKey('chats_filter_button'),
+                      controller: _searchController,
+                      hintText: 'Search chats',
+                      hasActiveFilter: vm.filter != ChatFilter.all,
+                      onChanged: vm.setSearchQuery,
+                      onFilterTap: () => _showFilterSheet(context),
+                      onClearTap: () {
+                        _searchController.clear();
+                        vm.setSearchQuery('');
+                      },
+                    ),
+                  ],
                 ),
               ),
               Expanded(
@@ -184,6 +264,11 @@ class _ChatsViewState extends State<ChatsView> {
 
                                   return InkWell(
                                     key: ValueKey('chat_thread_${thread.id}'),
+                                    onLongPress: () => _confirmAndDeleteChat(
+                                      context,
+                                      thread,
+                                      otherName,
+                                    ),
                                     onTap: () => Navigator.of(context).push(
                                       MaterialPageRoute<void>(
                                         builder: (_) => ChatRoomView(
@@ -195,8 +280,8 @@ class _ChatsViewState extends State<ChatsView> {
                                               widget.currentUserEmail,
                                           currentUserPhotoUrl:
                                               widget.currentUserPhotoUrl,
-                                          myReportsViewModel:
-                                              widget.myReportsViewModel,
+                                          activityViewModel:
+                                              widget.activityViewModel,
                                         ),
                                       ),
                                     ),

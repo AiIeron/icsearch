@@ -158,13 +158,18 @@ class AuthService {
     return claims;
   }
 
-  static String? resolveGooglePhotoUrl(User firebaseUser) {
+  static String? resolveGooglePhotoUrl(
+    User firebaseUser, {
+    String? fallbackPicture,
+  }) {
     final direct = firebaseUser.photoURL?.trim();
     if (direct != null && direct.isNotEmpty) return direct;
     for (final info in firebaseUser.providerData) {
       final candidate = info.photoURL?.trim();
       if (candidate != null && candidate.isNotEmpty) return candidate;
     }
+    final fallback = fallbackPicture?.trim();
+    if (fallback != null && fallback.isNotEmpty) return fallback;
     return null;
   }
 
@@ -189,7 +194,10 @@ class AuthService {
     final displayName = rawDisplay.isNotEmpty
         ? rawDisplay
         : (googleName.isNotEmpty ? googleName : fallbackName);
-    final googlePhoto = resolveGooglePhotoUrl(firebaseUser);
+    final googlePhoto = resolveGooglePhotoUrl(
+      firebaseUser,
+      fallbackPicture: profileClaims['picture'] as String?,
+    );
 
     final parts =
         displayName.split(RegExp(r'\s+')).where((e) => e.isNotEmpty).toList();
@@ -243,8 +251,11 @@ class AuthService {
         }
       }
       if (googlePhoto != null) {
+        final existingPhoto = (existing['photoUrl'] as String? ?? '').trim();
+        final prevGooglePhoto =
+            (existing['googlePhotoUrl'] as String? ?? '').trim();
         updates['googlePhotoUrl'] = googlePhoto;
-        if ((existing['photoUrl'] as String? ?? '').trim().isEmpty) {
+        if (existingPhoto.isEmpty || existingPhoto == prevGooglePhoto) {
           updates['photoUrl'] = googlePhoto;
         }
       }

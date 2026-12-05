@@ -5,13 +5,13 @@ import '../../core/theme/app_colors.dart';
 import '../../core/widgets/common_widgets.dart';
 import '../../core/widgets/item_widgets.dart';
 import '../../models/found_item.dart';
-import '../../viewmodels/my_reports_viewmodel.dart';
+import '../../viewmodels/activity_viewmodel.dart';
 
 // Opens the View Claim Request popup dialog (Pending, Approved, or Rejected)
 Future<void> showClaimDetailsSheet(
   BuildContext context, {
   required ClaimRequest claim,
-  required MyReportsViewModel viewModel,
+  required ActivityViewModel viewModel,
   required String currentUserId,
   required String currentUserName,
   required String currentUserEmail,
@@ -47,7 +47,7 @@ Future<void> showClaimDetailsSheet(
 
 class _ClaimDetailsSheet extends StatefulWidget {
   final ClaimRequest claim;
-  final MyReportsViewModel viewModel;
+  final ActivityViewModel viewModel;
   final String currentUserId;
   final String currentUserName;
   final String currentUserEmail;

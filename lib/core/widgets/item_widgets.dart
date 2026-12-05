@@ -8,7 +8,7 @@ import '../../services/firestore_service.dart';
 import '../theme/app_colors.dart';
 import 'common_widgets.dart';
 
-// Compact found item card shared by the Home directory and My Reports grids.
+// Compact found item card shared by the Home directory and Activity grids.
 class FoundItemCard extends StatelessWidget {
   final FoundItem item;
   final VoidCallback onTap;

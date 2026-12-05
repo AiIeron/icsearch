@@ -3,13 +3,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../models/found_item.dart';
-import '../../viewmodels/my_reports_viewmodel.dart';
-import '../my_reports/claim_details_sheet.dart';
-import '../my_reports/manage_report_sheet.dart';
+import '../../viewmodels/activity_viewmodel.dart';
+import '../activity/claim_details_sheet.dart';
+import '../activity/manage_report_sheet.dart';
 
 // Archive of completed (Returned) reports, all in Contributions view in Profile tab.
 class ContributionsView extends StatelessWidget {
-  final MyReportsViewModel viewModel;
+  final ActivityViewModel viewModel;
 
   const ContributionsView({super.key, required this.viewModel});
 
@@ -61,7 +61,7 @@ class ContributionsView extends StatelessWidget {
 
 // Archive of resolved claim requests, found in Claim History view in profile tab.
 class ClaimHistoryView extends StatelessWidget {
-  final MyReportsViewModel viewModel;
+  final ActivityViewModel viewModel;
   final String currentUserName;
   final String currentUserEmail;
   final ValueChanged<ClaimRequest>? onMessagePoster;

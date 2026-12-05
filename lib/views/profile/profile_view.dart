@@ -4,21 +4,21 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/common_widgets.dart';
 import '../../models/found_item.dart';
-import '../../viewmodels/my_reports_viewmodel.dart';
+import '../../viewmodels/activity_viewmodel.dart';
 import '../../viewmodels/user_profile_viewmodel.dart';
 import 'archive_lists_view.dart';
 
-// Profile screen matching the Figma My Profile format.
+// Profile tab displaying the signed-in user's profile, contributions, and settings.
 class ProfileView extends StatelessWidget {
   final UserProfileViewModel viewModel;
-  final MyReportsViewModel? myReportsViewModel;
+  final ActivityViewModel? activityViewModel;
   final Future<void> Function() onSignOut;
   final ValueChanged<ClaimRequest>? onMessagePoster;
 
   const ProfileView({
     super.key,
     required this.viewModel,
-    this.myReportsViewModel,
+    this.activityViewModel,
     required this.onSignOut,
     this.onMessagePoster,
   });
@@ -133,12 +133,12 @@ class ProfileView extends StatelessWidget {
                         ),
                         chevronSize: 24,
                         label: 'Your Contributions',
-                        onTap: myReportsViewModel == null
+                        onTap: activityViewModel == null
                             ? null
                             : () => Navigator.of(context).push(
                                   MaterialPageRoute<void>(
                                     builder: (_) => ContributionsView(
-                                      viewModel: myReportsViewModel!,
+                                      viewModel: activityViewModel!,
                                     ),
                                   ),
                                 ),
@@ -157,12 +157,12 @@ class ProfileView extends StatelessWidget {
                         ),
                         chevronSize: 24,
                         label: 'Claim History',
-                        onTap: myReportsViewModel == null
+                        onTap: activityViewModel == null
                             ? null
                             : () => Navigator.of(context).push(
                                   MaterialPageRoute<void>(
                                     builder: (_) => ClaimHistoryView(
-                                      viewModel: myReportsViewModel!,
+                                      viewModel: activityViewModel!,
                                       currentUserName: user.displayName,
                                       currentUserEmail: user.email,
                                       onMessagePoster: onMessagePoster,
@@ -433,6 +433,22 @@ class _EditProfileViewState extends State<EditProfileView> {
                   ],
                 ),
               ),
+              if ((user.googlePhotoUrl ?? '').trim().isNotEmpty &&
+                  _pendingPhotoUrl != user.googlePhotoUrl) ...[
+                const SizedBox(height: 8),
+                Center(
+                  child: TextButton.icon(
+                    key: const ValueKey('edit_profile_reset_google_photo'),
+                    onPressed: () =>
+                        setState(() => _pendingPhotoUrl = user.googlePhotoUrl),
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: const Text('Use Google profile photo'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.mainRed,
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 28),
               const _ProfileFieldLabel('First Name'),
               const SizedBox(height: 6),

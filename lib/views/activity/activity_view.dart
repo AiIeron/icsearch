@@ -5,13 +5,13 @@ import '../../core/widgets/common_widgets.dart';
 import '../../core/widgets/item_widgets.dart';
 import '../../core/widgets/search_filter_bar.dart';
 import '../../models/found_item.dart';
-import '../../viewmodels/my_reports_viewmodel.dart';
+import '../../viewmodels/activity_viewmodel.dart';
 import 'claim_details_sheet.dart';
 import 'manage_report_sheet.dart';
 
-// My Reports tab which shows Active Reports, Completed Reports, and submitted Claim Requests tracking.
-class MyReportsView extends StatefulWidget {
-  final MyReportsViewModel viewModel;
+// Activity tab showing Active Reports, Completed Reports, and submitted Claim Requests.
+class ActivityView extends StatefulWidget {
+  final ActivityViewModel viewModel;
   final String currentUserName;
   final String currentUserEmail;
   final String? photoUrl;
@@ -22,7 +22,7 @@ class MyReportsView extends StatefulWidget {
   final ValueChanged<ClaimRequest>? onMessagePoster;
   final ValueChanged<ClaimRequest>? onMessageClaimant;
 
-  const MyReportsView({
+  const ActivityView({
     super.key,
     required this.viewModel,
     this.currentUserName = 'Thomasian',
@@ -37,10 +37,10 @@ class MyReportsView extends StatefulWidget {
   });
 
   @override
-  State<MyReportsView> createState() => _MyReportsViewState();
+  State<ActivityView> createState() => _ActivityViewState();
 }
 
-class _MyReportsViewState extends State<MyReportsView> {
+class _ActivityViewState extends State<ActivityView> {
   late final TextEditingController _searchController;
 
   @override
@@ -110,7 +110,7 @@ class _MyReportsViewState extends State<MyReportsView> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'My Reports',
+                        'Activity',
                         style: Theme.of(context).textTheme.headlineMedium,
                       ),
                       const SizedBox(height: 2),
@@ -120,9 +120,9 @@ class _MyReportsViewState extends State<MyReportsView> {
                       ),
                       const SizedBox(height: 16),
                       SearchFilterBar(
-                        inputKey: const ValueKey('my_reports_search_input'),
+                        inputKey: const ValueKey('activity_search_input'),
                         filterButtonKey:
-                            const ValueKey('my_reports_filter_button'),
+                            const ValueKey('activity_filter_button'),
                         controller: _searchController,
                         hintText: 'Search your posts',
                         hasActiveFilter: vm.selectedStatus != null ||
@@ -437,4 +437,3 @@ class _SubmittedClaimTile extends StatelessWidget {
     );
   }
 }
-

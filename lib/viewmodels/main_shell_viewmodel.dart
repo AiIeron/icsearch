@@ -5,7 +5,7 @@ enum NavTab {
   home(0, 'Home'),
   chats(1, 'Chats'),
   report(2, 'Report'),
-  myReports(3, 'My Reports'),
+  activity(3, 'Activity'),
   cicsMap(4, 'CICS Map');
 
   final int tabIndex;

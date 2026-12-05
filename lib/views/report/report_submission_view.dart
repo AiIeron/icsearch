@@ -6,8 +6,9 @@ import '../../core/theme/app_colors.dart';
 import '../../core/widgets/common_widgets.dart';
 import '../../core/widgets/search_filter_bar.dart';
 import '../../viewmodels/report_viewmodel.dart';
+import '../map/cics_map_view.dart';
 
-// Found item report submission form matching the Figma prototype.
+// Found item report submission form, with fields for item name, category, date found, last seen location, and status.
 class ReportSubmissionView extends StatefulWidget {
   final ReportViewModel viewModel;
   final VoidCallback? onBackToHome;
@@ -56,13 +57,10 @@ class _ReportSubmissionViewState extends State<ReportSubmissionView> {
 
   Future<void> _pickLocation() async {
     widget.viewModel.ensureLocationsLoaded();
-    final chosen = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (_) => _LocationPickerSheet(viewModel: widget.viewModel),
+    final chosen = await showLocationMapPickerSheet(
+      context,
+      selectedLocation: widget.viewModel.selectedLocation,
+      firestoreRooms: widget.viewModel.locations,
     );
     if (chosen != null) {
       widget.viewModel.setLocation(chosen);
@@ -348,135 +346,6 @@ class _PickerBox extends StatelessWidget {
           ),
         ],
       ],
-    );
-  }
-}
-
-class _LocationPickerSheet extends StatefulWidget {
-  final ReportViewModel viewModel;
-
-  const _LocationPickerSheet({required this.viewModel});
-
-  @override
-  State<_LocationPickerSheet> createState() => _LocationPickerSheetState();
-}
-
-class _LocationPickerSheetState extends State<_LocationPickerSheet> {
-  String _query = '';
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * 0.65,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
-          child: ListenableBuilder(
-            listenable: widget.viewModel,
-            builder: (context, _) {
-              final vm = widget.viewModel;
-              final q = _query.trim().toLowerCase();
-              final filtered = vm.locations.where((room) {
-                if (q.isEmpty) return true;
-                final haystack =
-                    '${room.displayName} ${room.roomId} ${room.roomType} floor ${room.floorNo}'
-                        .toLowerCase();
-                return haystack.contains(q);
-              }).toList(growable: false);
-
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        'Select Room',
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                      const Spacer(),
-                      IconButton(
-                        icon: const Icon(Icons.close_rounded),
-                        onPressed: () => Navigator.of(context).pop(),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    decoration: const InputDecoration(
-                      hintText: 'Search room, type, or floor (e.g. 1706A, Lab)',
-                      prefixIcon: Icon(Icons.search_rounded),
-                    ),
-                    onChanged: (v) => setState(() => _query = v),
-                  ),
-                  const SizedBox(height: 10),
-                  Expanded(
-                    child: vm.isLoadingLocations
-                        ? const Center(child: CircularProgressIndicator())
-                        : vm.locationsError != null
-                            ? Center(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      vm.locationsError!,
-                                      textAlign: TextAlign.center,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodyMedium,
-                                    ),
-                                    const SizedBox(height: 12),
-                                    OutlinedButton(
-                                      onPressed: vm.reloadLocations,
-                                      child: const Text('Retry'),
-                                    ),
-                                  ],
-                                ),
-                              )
-                            : filtered.isEmpty
-                                ? Center(
-                                    child: Text(
-                                      vm.locations.isEmpty
-                                          ? 'No rooms found in Firestore.'
-                                          : 'No matching rooms found.',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodyMedium,
-                                    ),
-                                  )
-                                : ListView.separated(
-                                    itemCount: filtered.length,
-                                    separatorBuilder: (_, _) =>
-                                        const Divider(height: 1),
-                                    itemBuilder: (context, index) {
-                                      final room = filtered[index];
-                                      final isSelected =
-                                          room.displayName == vm.selectedLocation;
-                                      final subtitle = room.roomType.isEmpty
-                                          ? 'Floor ${room.floorNo}'
-                                          : 'Floor ${room.floorNo} • ${room.roomType}';
-
-                                      return ListTile(
-                                        dense: true,
-                                        title: Text(room.displayName),
-                                        subtitle: Text(subtitle),
-                                        trailing: isSelected
-                                            ? const Icon(
-                                                Icons.check_rounded,
-                                                color: AppColors.mainRed,
-                                              )
-                                            : null,
-                                        onTap: () => Navigator.of(context)
-                                            .pop(room.displayName),
-                                      );
-                                    },
-                                  ),
-                  ),
-                ],
-              );
-            },
-          ),
-        ),
-      ),
     );
   }
 }

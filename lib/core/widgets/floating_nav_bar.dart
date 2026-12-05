@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../viewmodels/main_shell_viewmodel.dart';
 import '../theme/app_colors.dart';
 
-// Floating bottom navigation (based on Figma prototype)
+// Floating bottom navigation.
 class FloatingNavBar extends StatelessWidget {
   final NavTab currentTab;
   final ValueChanged<NavTab> onTabSelected;
@@ -64,11 +64,11 @@ class FloatingNavBar extends StatelessWidget {
           ),
           Expanded(
             child: _NavBarItem(
-              tab: NavTab.myReports,
+              tab: NavTab.activity,
               icon: Icons.format_list_bulleted_rounded,
               activeIcon: Icons.format_list_bulleted_rounded,
-              isSelected: currentTab == NavTab.myReports,
-              onTap: () => onTabSelected(NavTab.myReports),
+              isSelected: currentTab == NavTab.activity,
+              onTap: () => onTabSelected(NavTab.activity),
             ),
           ),
           Expanded(

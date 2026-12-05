@@ -5,8 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/app_user.dart';
 import '../services/firestore_service.dart';
 
-// ViewModel managing the signed-in user's profile details and settings
-// (dark mode & notifications) synced with Firestore.
+// ViewModel managing current user's profile details and settings like dark mode and notifications, synced with Firestore.
 class UserProfileViewModel extends ChangeNotifier {
   UserProfileViewModel({
     required String uid,
@@ -16,8 +15,11 @@ class UserProfileViewModel extends ChangeNotifier {
     FirestoreService? firestoreService,
     AppUser? initialUser,
   })  : _uid = uid,
+        _initialGooglePhoto = (photoUrl ?? '').trim(),
         _firestoreService = firestoreService ?? FirestoreService() {
     final parsed = _splitDisplayName(displayName);
+    final initialGoogle =
+        _initialGooglePhoto.isNotEmpty ? _initialGooglePhoto : null;
     _user = initialUser ??
         AppUser(
           uid: uid,
@@ -25,14 +27,25 @@ class UserProfileViewModel extends ChangeNotifier {
           displayName: displayName,
           firstName: parsed.$1,
           lastName: parsed.$2,
-          photoUrl: photoUrl,
-          googlePhotoUrl: photoUrl,
+          photoUrl: initialGoogle,
+          googlePhotoUrl: initialGoogle,
         );
 
     if (initialUser == null && uid.isNotEmpty) {
       _sub = _firestoreService.watchUserProfile(uid).listen(
         (remoteUser) {
-          if (remoteUser == null) return;
+          if (remoteUser == null) {
+            _backfillGooglePhoto(
+              missingGoogleField: true,
+              missingActivePhoto: true,
+            );
+            return;
+          }
+          _backfillGooglePhoto(
+            missingGoogleField:
+                (remoteUser.googlePhotoUrl ?? '').trim().isEmpty,
+            missingActivePhoto: (remoteUser.photoUrl ?? '').trim().isEmpty,
+          );
           _user = _mergeWithFallback(remoteUser);
           notifyListeners();
         },
@@ -42,8 +55,29 @@ class UserProfileViewModel extends ChangeNotifier {
   }
 
   final String _uid;
+  final String _initialGooglePhoto;
   final FirestoreService _firestoreService;
   StreamSubscription<AppUser?>? _sub;
+  bool _syncedDefaultPhoto = false;
+
+  void _backfillGooglePhoto({
+    required bool missingGoogleField,
+    required bool missingActivePhoto,
+  }) {
+    if (_syncedDefaultPhoto ||
+        _initialGooglePhoto.isEmpty ||
+        (!missingGoogleField && !missingActivePhoto)) {
+      return;
+    }
+    _syncedDefaultPhoto = true;
+    _firestoreService
+        .syncGoogleDefaultPhoto(
+          uid: _uid,
+          googlePhotoUrl: _initialGooglePhoto,
+          updateActivePhoto: missingActivePhoto,
+        )
+        .catchError((_) {});
+  }
 
   late AppUser _user;
   bool _isSaving = false;
@@ -65,9 +99,13 @@ class UserProfileViewModel extends ChangeNotifier {
   }
 
   AppUser _mergeWithFallback(AppUser remote) {
-    final resolvedPhoto = (remote.photoUrl ?? '').trim().isNotEmpty
-        ? remote.photoUrl
-        : _user.photoUrl;
+    final remotePhoto = (remote.photoUrl ?? '').trim();
+    final remoteGoogle = (remote.googlePhotoUrl ?? '').trim();
+    final resolvedPhoto = remotePhoto.isNotEmpty
+        ? remotePhoto
+        : (remoteGoogle.isNotEmpty ? remoteGoogle : _user.photoUrl);
+    final resolvedGoogle =
+        remoteGoogle.isNotEmpty ? remoteGoogle : _user.googlePhotoUrl;
     final resolvedFirst = remote.firstName.trim().isNotEmpty
         ? remote.firstName
         : _user.firstName;
@@ -85,12 +123,13 @@ class UserProfileViewModel extends ChangeNotifier {
       firstName: resolvedFirst,
       lastName: resolvedLast,
       photoUrl: resolvedPhoto,
-      googlePhotoUrl: remote.googlePhotoUrl ?? _user.googlePhotoUrl,
+      googlePhotoUrl: resolvedGoogle,
       phoneNumber: remote.phoneNumber,
       facebookLink: remote.facebookLink,
       itemsHelpedCount: remote.itemsHelpedCount,
       darkMode: remote.darkMode,
       notificationsEnabled: remote.notificationsEnabled,
+      readNotificationIds: remote.readNotificationIds,
       createdAt: remote.createdAt ?? _user.createdAt,
     );
   }
@@ -124,6 +163,7 @@ class UserProfileViewModel extends ChangeNotifier {
         itemsHelpedCount: _user.itemsHelpedCount,
         darkMode: _user.darkMode,
         notificationsEnabled: _user.notificationsEnabled,
+        readNotificationIds: _user.readNotificationIds,
         createdAt: _user.createdAt,
       );
     } finally {
@@ -186,6 +226,7 @@ class UserProfileViewModel extends ChangeNotifier {
       darkMode: darkMode ?? _user.darkMode,
       notificationsEnabled:
           notificationsEnabled ?? _user.notificationsEnabled,
+      readNotificationIds: _user.readNotificationIds,
       createdAt: _user.createdAt,
     );
   }

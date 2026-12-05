@@ -6,7 +6,7 @@ class AppTypography {
   AppTypography._();
 
   static TextTheme get textTheme => GoogleFonts.poppinsTextTheme().copyWith(
-        // Screen Headings ("What's up, ROB!", "CICS Map", "My Reports")
+        // Screen Headings ("What's up, ROB!", "CICS Map", "Activity")
         headlineMedium: GoogleFonts.poppins(
           fontSize: 24,
           fontWeight: FontWeight.w700,

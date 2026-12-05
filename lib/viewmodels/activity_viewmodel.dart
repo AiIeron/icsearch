@@ -7,8 +7,8 @@ import '../services/firestore_service.dart';
 
 // ViewModel managing the signed-in user's reported items, incoming claim
 // requests, and claims submitted by the user on others' items.
-class MyReportsViewModel extends ChangeNotifier {
-  MyReportsViewModel({
+class ActivityViewModel extends ChangeNotifier {
+  ActivityViewModel({
     required this.currentUserId,
     FirestoreService? firestoreService,
     List<FoundItem>? initialItems,
@@ -44,7 +44,7 @@ class MyReportsViewModel extends ChangeNotifier {
       },
       onError: (Object error) {
         _isLoading = false;
-        _errorMessage = 'Could not load your reports. ($error)';
+        _errorMessage = 'Could not load your activity. ($error)';
         notifyListeners();
       },
     );
