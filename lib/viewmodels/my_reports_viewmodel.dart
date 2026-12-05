@@ -214,8 +214,13 @@ class MyReportsViewModel extends ChangeNotifier {
   Future<void> reviewClaim({
     required ClaimRequest claim,
     required bool approve,
+    String? rejectionReason,
   }) {
-    return _firestoreService.reviewClaimRequest(claim: claim, approve: approve);
+    return _firestoreService.reviewClaimRequest(
+      claim: claim,
+      approve: approve,
+      rejectionReason: rejectionReason,
+    );
   }
 
   Future<void> updateItemStatus({

@@ -126,6 +126,17 @@ class FirestoreService {
     return _usersRef.doc(uid).set(updates, SetOptions(merge: true));
   }
 
+  // Persists read notification IDs on the signed-in user's profile document.
+  Future<void> markNotificationsRead(String uid, Iterable<String> ids) {
+    final list = ids.where((id) => id.isNotEmpty).toList(growable: false);
+    if (uid.isEmpty || list.isEmpty) return Future.value();
+    return _usersRef.doc(uid).set({
+      'uid': uid,
+      'readNotificationIds': FieldValue.arrayUnion(list),
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
   // Streams all found item reports ordered newest-first.
   Stream<List<FoundItem>> watchItems() {
     return _itemsRef
@@ -278,6 +289,7 @@ class FirestoreService {
   Future<void> reviewClaimRequest({
     required ClaimRequest claim,
     required bool approve,
+    String? rejectionReason,
   }) async {
     final claimRef = _claimsRef.doc(claim.id);
     final itemRef = _itemsRef.doc(claim.itemId);
@@ -297,12 +309,16 @@ class FirestoreService {
         throw StateError('This claim request has already been processed.');
       }
 
-      tx.update(claimRef, {
+      final claimUpdates = <String, dynamic>{
         'status': approve
             ? ClaimStatus.approved.storageKey
             : ClaimStatus.rejected.storageKey,
         'updatedAt': FieldValue.serverTimestamp(),
-      });
+      };
+      if (!approve && rejectionReason != null && rejectionReason.trim().isNotEmpty) {
+        claimUpdates['rejectionReason'] = rejectionReason.trim();
+      }
+      tx.update(claimRef, claimUpdates);
 
       if (itemSnap.exists) {
         final currentCount =
@@ -348,20 +364,33 @@ class FirestoreService {
     return _itemsRef.doc(itemId).delete();
   }
 
-  // Submits a moderation flag report against a post.
+  // Submits a moderation flag report directly to Firestore for admin review.
   Future<void> reportPost({
     required String itemId,
     required String itemName,
+    String itemCategory = '',
+    String itemRoom = '',
+    String posterId = '',
+    String posterName = '',
+    String posterEmail = '',
     required String reporterId,
+    String reporterName = '',
     required String reporterEmail,
     required String reason,
   }) {
     return _postReportsRef.add({
       'itemId': itemId,
       'itemName': itemName,
+      'itemCategory': itemCategory.trim(),
+      'itemRoom': itemRoom.trim(),
+      'posterId': posterId,
+      'posterName': posterName.trim(),
+      'posterEmail': posterEmail.trim(),
       'reporterId': reporterId,
-      'reporterEmail': reporterEmail,
+      'reporterName': reporterName.trim(),
+      'reporterEmail': reporterEmail.trim(),
       'reason': reason.trim(),
+      'status': 'pending',
       'createdAt': FieldValue.serverTimestamp(),
     });
   }

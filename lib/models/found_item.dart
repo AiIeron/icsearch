@@ -177,6 +177,7 @@ class ClaimRequest {
   final String? verificationDescription;
   final String? proofImageData;
   final ClaimStatus status;
+  final String? rejectionReason;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -198,6 +199,7 @@ class ClaimRequest {
     this.verificationDescription,
     this.proofImageData,
     required this.status,
+    this.rejectionReason,
     this.createdAt,
     this.updatedAt,
   });
@@ -232,6 +234,7 @@ class ClaimRequest {
       verificationDescription: data['verificationDescription'] as String?,
       proofImageData: data['proofImageData'] as String?,
       status: ClaimStatus.fromStorage(data['status'] as String?),
+      rejectionReason: data['rejectionReason'] as String?,
       createdAt: created is Timestamp ? created.toDate() : null,
       updatedAt: updated is Timestamp ? updated.toDate() : null,
     );
@@ -274,6 +277,78 @@ class LocationRoom {
       floorNo: resolvedFloor,
       roomId: (data['roomId'] ?? docId).toString().trim(),
       roomType: (data['roomType'] ?? '').toString().trim(),
+    );
+  }
+}
+
+// Notifications only store new messages and new claim requests on reports.
+enum NotificationType {
+  newMessage('new_message'),
+  newClaimRequest('new_claim_request');
+
+  final String storageKey;
+  const NotificationType(this.storageKey);
+
+  static NotificationType? fromStorage(String? value) {
+    return switch ((value ?? '').trim().toLowerCase()) {
+      'new_message' => NotificationType.newMessage,
+      'new_claim_request' => NotificationType.newClaimRequest,
+      _ => null,
+    };
+  }
+}
+
+// Notification entry scoped strictly to new messages and report claim requests.
+class AppNotification {
+  final String id;
+  final NotificationType type;
+  final String title;
+  final String subtitle;
+  final String? itemId;
+  final DateTime? createdAt;
+  final bool isRead;
+
+  const AppNotification({
+    required this.id,
+    required this.type,
+    required this.title,
+    required this.subtitle,
+    this.itemId,
+    this.createdAt,
+    this.isRead = false,
+  });
+
+  factory AppNotification.fromClaimRequest(
+    ClaimRequest claim, {
+    bool isRead = false,
+  }) {
+    final verb = claim.itemStatus == ItemStatus.techBooth
+        ? 'submitted proof of claim'
+        : 'requested to claim your item';
+    return AppNotification(
+      id: 'claim_${claim.id}',
+      type: NotificationType.newClaimRequest,
+      title: 'New request on ${claim.itemName}',
+      subtitle: '${claim.claimantName} $verb • ${claim.itemRoom}',
+      itemId: claim.itemId,
+      createdAt: claim.createdAt,
+      isRead: isRead,
+    );
+  }
+
+  // Discards unsupported notification types so only messages and report requests are stored.
+  static AppNotification? fromMap(String id, Map<String, dynamic> data) {
+    final type = NotificationType.fromStorage(data['type'] as String?);
+    if (type == null) return null;
+    final created = data['createdAt'];
+    return AppNotification(
+      id: id,
+      type: type,
+      title: (data['title'] ?? '') as String,
+      subtitle: (data['subtitle'] ?? '') as String,
+      itemId: data['itemId'] as String?,
+      createdAt: created is Timestamp ? created.toDate() : null,
+      isRead: (data['isRead'] as bool?) ?? false,
     );
   }
 }

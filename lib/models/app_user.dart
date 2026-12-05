@@ -13,6 +13,7 @@ class AppUser {
   final int itemsHelpedCount;
   final bool darkMode;
   final bool notificationsEnabled;
+  final List<String> readNotificationIds;
   final DateTime? createdAt;
 
   const AppUser({
@@ -28,6 +29,7 @@ class AppUser {
     this.itemsHelpedCount = 0,
     this.darkMode = false,
     this.notificationsEnabled = true,
+    this.readNotificationIds = const [],
     this.createdAt,
   });
 
@@ -59,6 +61,10 @@ class AppUser {
       itemsHelpedCount: (data['itemsHelpedCount'] as num?)?.toInt() ?? 0,
       darkMode: (data['darkMode'] as bool?) ?? false,
       notificationsEnabled: (data['notificationsEnabled'] as bool?) ?? true,
+      readNotificationIds: (data['readNotificationIds'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList(growable: false) ??
+          const [],
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
     );
   }

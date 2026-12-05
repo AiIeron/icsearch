@@ -167,8 +167,8 @@ class ItemSummaryHeader extends StatelessWidget {
   });
 
   void _showPosterProfile(BuildContext context) {
-    showDialog<void>(
-      context: context,
+    AppPrompt.showAnimatedDialog<void>(
+      context,
       builder: (_) => _SeeProfileDialog(item: item),
     );
   }

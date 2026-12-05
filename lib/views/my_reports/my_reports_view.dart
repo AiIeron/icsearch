@@ -14,6 +14,8 @@ class MyReportsView extends StatefulWidget {
   final MyReportsViewModel viewModel;
   final String? photoUrl;
   final bool notificationsEnabled;
+  final int? unreadNotifications;
+  final VoidCallback? onNotificationsTap;
   final VoidCallback? onProfileTap;
 
   const MyReportsView({
@@ -21,6 +23,8 @@ class MyReportsView extends StatefulWidget {
     required this.viewModel,
     this.photoUrl,
     this.notificationsEnabled = true,
+    this.unreadNotifications,
+    this.onNotificationsTap,
     this.onProfileTap,
   });
 
@@ -73,21 +77,22 @@ class _MyReportsViewState extends State<MyReportsView> {
           final completed = vm.completedReports;
           final myClaims = vm.submittedClaims;
           final pendingAlerts = vm.totalPendingIncomingClaims;
-          final badgeCount = widget.notificationsEnabled ? pendingAlerts : 0;
+          final badgeCount = widget.notificationsEnabled
+              ? (widget.unreadNotifications ?? pendingAlerts)
+              : 0;
 
           return Column(
             children: [
               ICSearchHeader(
                 photoUrl: widget.photoUrl,
                 unreadNotifications: badgeCount,
-                onNotificationsTap: () => AppPrompt.showNotificationsDialog(
-                  context,
-                  enabled: widget.notificationsEnabled,
-                  pendingCount: pendingAlerts,
-                  pendingMessage:
-                      'You have $pendingAlerts pending claim request${pendingAlerts == 1 ? '' : 's'} below. Tap an active report card to review.',
-                  emptyMessage: 'No pending claim requests right now.',
-                ),
+                onNotificationsTap: widget.onNotificationsTap ??
+                    () => AppPrompt.showNotificationsPanel(
+                          context,
+                          enabled: widget.notificationsEnabled,
+                          listenable: vm,
+                          notificationsBuilder: () => const [],
+                        ),
                 onProfileTap: widget.onProfileTap,
               ),
               Expanded(
@@ -359,6 +364,20 @@ class _SubmittedClaimTile extends StatelessWidget {
                         fontSize: 11.5,
                       ),
                 ),
+                if (claim.status == ClaimStatus.rejected &&
+                    (claim.rejectionReason ?? '').trim().isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    'Reason: ${claim.rejectionReason!.trim()}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.mainRed.withValues(alpha: 0.9),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

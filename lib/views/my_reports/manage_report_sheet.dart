@@ -7,19 +7,30 @@ import '../../core/widgets/item_widgets.dart';
 import '../../models/found_item.dart';
 import '../../viewmodels/my_reports_viewmodel.dart';
 
-// Opens the poster's report management & claim request review sheet.
+// Opens the poster's report management & claim request review popup dialog.
 Future<void> showManageReportSheet(
   BuildContext context, {
   required FoundItem item,
   required MyReportsViewModel viewModel,
 }) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
-    ),
-    builder: (_) => _ManageReportSheet(item: item, viewModel: viewModel),
+  return AppPrompt.showAnimatedDialog<void>(
+    context,
+    builder: (ctx) {
+      final isDark = Theme.of(ctx).brightness == Brightness.dark;
+      final maxHeight = MediaQuery.sizeOf(ctx).height * 0.85;
+      return Dialog(
+        backgroundColor:
+            isDark ? AppColors.darkCardSurface : AppColors.cardSurface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+        clipBehavior: Clip.antiAlias,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: 412, maxHeight: maxHeight),
+          child: _ManageReportSheet(item: item, viewModel: viewModel),
+        ),
+      );
+    },
   );
 }
 
@@ -39,10 +50,27 @@ class _ManageReportSheet extends StatefulWidget {
 class _ManageReportSheetState extends State<_ManageReportSheet> {
   String? _busyKey;
 
-  Future<void> _handleReview(ClaimRequest claim, bool approve) async {
+  Future<void> _handleReview(
+    FoundItem liveItem,
+    ClaimRequest claim,
+    bool approve,
+  ) async {
+    String? rejectionReason;
+    if (approve) {
+      final confirmed = await _showApproveConfirmationDialog(liveItem, claim);
+      if (confirmed != true || !mounted) return;
+    } else {
+      rejectionReason = await _showRejectReasonDialog();
+      if (rejectionReason == null || !mounted) return;
+    }
+
     setState(() => _busyKey = claim.id);
     try {
-      await widget.viewModel.reviewClaim(claim: claim, approve: approve);
+      await widget.viewModel.reviewClaim(
+        claim: claim,
+        approve: approve,
+        rejectionReason: rejectionReason,
+      );
       if (!mounted) return;
       await AppPrompt.showSuccess(
         context,
@@ -66,9 +94,160 @@ class _ManageReportSheetState extends State<_ManageReportSheet> {
     }
   }
 
+  Future<String?> _showRejectReasonDialog() async {
+    final reasonController = TextEditingController();
+    String? errorText;
+    final result = await AppPrompt.showAnimatedDialog<String>(
+      context,
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        final borderColor =
+            isDark ? AppColors.darkBorder : const Color(0xFFADA8AD);
+        final inputBg =
+            isDark ? AppColors.darkCardSurface : AppColors.cardSurface;
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) => _ClaimDecisionDialogShell(
+            title: 'Reject claim request',
+            subtitle: 'Let the requester know why you’re rejecting their claim.',
+            fieldLabel: 'Rejection reason',
+            confirmLabel: 'Reject Claim',
+            confirmKey: const ValueKey('confirm_reject_claim_btn'),
+            onConfirm: () {
+              final text = reasonController.text.trim();
+              if (text.isEmpty) {
+                setDialogState(
+                  () => errorText = 'Please enter a rejection reason.',
+                );
+                return;
+              }
+              Navigator.of(ctx).pop(text);
+            },
+            body: TextField(
+              key: const ValueKey('reject_claim_reason_input'),
+              controller: reasonController,
+              maxLines: 3,
+              minLines: 3,
+              style: const TextStyle(fontSize: 12),
+              onChanged: (_) {
+                if (errorText != null) {
+                  setDialogState(() => errorText = null);
+                }
+              },
+              decoration: InputDecoration(
+                hintText: 'Enter a reason...',
+                hintStyle: Theme.of(ctx)
+                    .textTheme
+                    .bodyMedium
+                    ?.copyWith(fontSize: 12),
+                errorText: errorText,
+                filled: true,
+                fillColor: inputBg,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide(color: borderColor),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide(color: borderColor),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: const BorderSide(
+                    color: AppColors.mainRed,
+                    width: 1.4,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    reasonController.dispose();
+    return result;
+  }
+
+  Future<bool?> _showApproveConfirmationDialog(
+    FoundItem liveItem,
+    ClaimRequest claim,
+  ) {
+    final proof = (claim.proofImageData ?? '').trim();
+    final description = (claim.verificationDescription ?? '').trim();
+    final isTechBooth = proof.isNotEmpty ||
+        (description.isEmpty &&
+            (liveItem.status == ItemStatus.techBooth ||
+                claim.itemStatus == ItemStatus.techBooth));
+
+    return AppPrompt.showAnimatedDialog<bool>(
+      context,
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        final boxBg =
+            isDark ? AppColors.darkBorder : AppColors.imagePlaceholder;
+        final boxBorder =
+            isDark ? AppColors.darkBorder : const Color(0xFFADA8AD);
+
+        return _ClaimDecisionDialogShell(
+          title: 'Approve Claim Confirmation',
+          subtitle: 'Are you sure you want to approve this claim?',
+          fieldLabel: isTechBooth
+              ? 'See the image of their item again...'
+              : 'Re-read their description of the item...',
+          confirmLabel: 'Approve Claim',
+          confirmKey: const ValueKey('confirm_approve_claim_btn'),
+          onConfirm: () => Navigator.of(ctx).pop(true),
+          body: Container(
+            width: double.infinity,
+            height: isTechBooth ? 280 : null,
+            constraints: isTechBooth
+                ? null
+                : const BoxConstraints(minHeight: 84),
+            clipBehavior: Clip.antiAlias,
+            padding: isTechBooth
+                ? EdgeInsets.zero
+                : const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: boxBg,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: boxBorder),
+            ),
+            child: isTechBooth
+                ? (proof.isNotEmpty
+                    ? ProofImageView(source: proof, fit: BoxFit.contain)
+                    : Center(
+                        child: Text(
+                          'No proof image uploaded.',
+                          style: Theme.of(ctx)
+                              .textTheme
+                              .bodyMedium
+                              ?.copyWith(fontSize: 12),
+                        ),
+                      ))
+                : Text(
+                    description.isNotEmpty
+                        ? description
+                        : 'No verification description provided.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.4,
+                      color: isDark
+                          ? AppColors.darkTextPrimary
+                          : AppColors.mainTexts,
+                    ),
+                  ),
+          ),
+        );
+      },
+    );
+  }
+
   Future<void> _handleSurrenderToTechBooth(FoundItem item) async {
-    final chosenBooth = await showDialog<String>(
-      context: context,
+    final chosenBooth = await AppPrompt.showAnimatedDialog<String>(
+      context,
       builder: (ctx) => SimpleDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         title: const Text('Select Tech Booth'),
@@ -167,8 +346,8 @@ class _ManageReportSheetState extends State<_ManageReportSheet> {
   }
 
   Future<void> _handleDelete(FoundItem item) async {
-    final confirm = await showDialog<bool>(
-      context: context,
+    final confirm = await AppPrompt.showAnimatedDialog<bool>(
+      context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         title: const Text('Delete Report?'),
@@ -209,198 +388,199 @@ class _ManageReportSheetState extends State<_ManageReportSheet> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final borderColor = isDark ? AppColors.darkBorder : AppColors.borderLight;
+    final cardColor = isDark ? AppColors.darkCardSurface : AppColors.cardSurface;
+    final borderColor =
+        isDark ? AppColors.darkBorder : const Color(0x807D7D7D);
     final emptyBg =
         isDark ? AppColors.darkCardSurface : AppColors.scaffoldBackground;
 
-    return SafeArea(
-      child: DraggableScrollableSheet(
-        initialChildSize: 0.78,
-        minChildSize: 0.45,
-        maxChildSize: 0.94,
-        expand: false,
-        builder: (context, scrollController) {
-          return ListenableBuilder(
-            listenable: widget.viewModel,
-            builder: (context, _) {
-              final liveItem =
-                  widget.viewModel.findItemById(widget.item.id) ?? widget.item;
-              final claims = widget.viewModel.claimsForItem(liveItem.id);
+    return ListenableBuilder(
+      listenable: widget.viewModel,
+      builder: (context, _) {
+        final liveItem =
+            widget.viewModel.findItemById(widget.item.id) ?? widget.item;
+        final claims = widget.viewModel.claimsForItem(liveItem.id);
 
-              return Column(
-                children: [
-                  Expanded(
-                    child: SingleChildScrollView(
-                      controller: scrollController,
-                      padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(18, 18, 18, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Stack(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(right: 36, top: 4),
+                          child: ItemSummaryHeader(
+                            item: liveItem,
+                            showPoster: false,
+                          ),
+                        ),
+                        Positioned(
+                          top: -6,
+                          right: -6,
+                          child: IconButton(
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.close_rounded),
+                            onPressed: () => Navigator.of(context).pop(),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    const Divider(height: 1),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Claim Requests (${claims.length})',
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleLarge
+                          ?.copyWith(fontSize: 19),
+                    ),
+                    const SizedBox(height: 10),
+                    if (claims.isEmpty)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(20),
+                        decoration: BoxDecoration(
+                          color: emptyBg,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: borderColor),
+                        ),
+                        child: Text(
+                          'No claim requests have been submitted for this item yet.',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      )
+                    else
+                      Column(
                         children: [
-                          Align(
-                            alignment: Alignment.topRight,
-                            child: IconButton(
-                              visualDensity: VisualDensity.compact,
-                              icon: const Icon(Icons.close_rounded),
-                              onPressed: () => Navigator.of(context).pop(),
+                          for (final claim in claims) ...[
+                            _ClaimRequestCard(
+                              claim: claim,
+                              isBusy: _busyKey == claim.id,
+                              onApprove: () =>
+                                  _handleReview(liveItem, claim, true),
+                              onReject: () =>
+                                  _handleReview(liveItem, claim, false),
                             ),
-                          ),
-                          ItemSummaryHeader(item: liveItem, showPoster: false),
-                          const SizedBox(height: 18),
-                          const Divider(height: 1),
-                          const SizedBox(height: 16),
-                          Text(
-                            'Claim Requests (${claims.length})',
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleLarge
-                                ?.copyWith(fontSize: 19),
-                          ),
-                          const SizedBox(height: 10),
-                          if (claims.isEmpty)
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.all(20),
-                              decoration: BoxDecoration(
-                                color: emptyBg,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: borderColor),
+                            const SizedBox(height: 10),
+                          ],
+                        ],
+                      ),
+                    const SizedBox(height: 16),
+                    const Divider(height: 1),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Actions',
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleLarge
+                          ?.copyWith(fontSize: 19),
+                    ),
+                    const SizedBox(height: 10),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: cardColor,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: borderColor),
+                      ),
+                      child: Column(
+                        children: [
+                          if (liveItem.status == ItemStatus.onHand)
+                            CardActionRow(
+                              key: const ValueKey(
+                                'manage_surrender_tech_booth_btn',
                               ),
-                              child: Text(
-                                'No claim requests have been submitted for this item yet.',
-                                textAlign: TextAlign.center,
-                                style: Theme.of(context).textTheme.bodyMedium,
+                              icon: Icons.language_rounded,
+                              iconColor: AppColors.mainRed,
+                              iconSize: 24,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 15,
                               ),
+                              label: 'Mark as Surrendered to Tech Booth',
+                              onTap: _busyKey != null
+                                  ? null
+                                  : () => _handleSurrenderToTechBooth(
+                                        liveItem,
+                                      ),
                             )
                           else
-                            Column(
-                              children: [
-                                for (final claim in claims) ...[
-                                  _ClaimRequestCard(
-                                    claim: claim,
-                                    isBusy: _busyKey == claim.id,
-                                    onApprove: () =>
-                                        _handleReview(claim, true),
-                                    onReject: () =>
-                                        _handleReview(claim, false),
-                                  ),
-                                  const SizedBox(height: 10),
-                                ],
-                              ],
+                            CardActionRow(
+                              key: const ValueKey('manage_mark_on_hand_btn'),
+                              icon: Icons.front_hand_rounded,
+                              iconColor: const Color(0xFF299BF4),
+                              iconSize: 24,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 15,
+                              ),
+                              label: 'Mark as On Hand',
+                              onTap: _busyKey != null
+                                  ? null
+                                  : () => _handleMarkOnHand(liveItem),
                             ),
-                          const SizedBox(height: 16),
-                          const Divider(height: 1),
-                          const SizedBox(height: 16),
-                          Text(
-                            'Actions',
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleLarge
-                                ?.copyWith(fontSize: 19),
-                          ),
-                          const SizedBox(height: 10),
-                          Container(
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? AppColors.darkCardSurface
-                                  : AppColors.cardSurface,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: borderColor),
+                          if (liveItem.status != ItemStatus.returned) ...[
+                            const Divider(height: 1, thickness: 0.8),
+                            CardActionRow(
+                              key: const ValueKey(
+                                'manage_mark_returned_btn',
+                              ),
+                              icon: Icons.check_box_rounded,
+                              iconColor: const Color(0xFF7BE47B),
+                              iconSize: 24,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 15,
+                              ),
+                              label: 'Mark as Returned',
+                              onTap: _busyKey != null
+                                  ? null
+                                  : () => _handleMarkReturned(liveItem),
                             ),
-                            child: Column(
-                              children: [
-                                if (liveItem.status == ItemStatus.onHand)
-                                  CardActionRow(
-                                    key: const ValueKey(
-                                      'manage_surrender_tech_booth_btn',
-                                    ),
-                                    icon: Icons.language_rounded,
-                                    iconColor: AppColors.mainRed,
-                                    iconSize: 24,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 16,
-                                      vertical: 15,
-                                    ),
-                                    label: 'Mark as Surrendered to Tech Booth',
-                                    onTap: _busyKey != null
-                                        ? null
-                                        : () => _handleSurrenderToTechBooth(
-                                              liveItem,
-                                            ),
-                                  )
-                                else
-                                  CardActionRow(
-                                    key: const ValueKey('manage_mark_on_hand_btn'),
-                                    icon: Icons.front_hand_rounded,
-                                    iconColor: const Color(0xFF299BF4),
-                                    iconSize: 24,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 16,
-                                      vertical: 15,
-                                    ),
-                                    label: 'Mark as On Hand',
-                                    onTap: _busyKey != null
-                                        ? null
-                                        : () => _handleMarkOnHand(liveItem),
-                                  ),
-                                if (liveItem.status != ItemStatus.returned) ...[
-                                  const Divider(height: 1, thickness: 0.8),
-                                  CardActionRow(
-                                    key: const ValueKey(
-                                      'manage_mark_returned_btn',
-                                    ),
-                                    icon: Icons.check_box_rounded,
-                                    iconColor: const Color(0xFF7BE47B),
-                                    iconSize: 24,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 16,
-                                      vertical: 15,
-                                    ),
-                                    label: 'Mark as Returned',
-                                    onTap: _busyKey != null
-                                        ? null
-                                        : () => _handleMarkReturned(liveItem),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
+                          ],
                         ],
                       ),
                     ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 6, 18, 16),
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: SizedBox(
-                        width: 46,
-                        height: 46,
-                        child: Material(
-                          color: AppColors.mainRed,
-                          borderRadius: BorderRadius.circular(11),
-                          elevation: 2,
-                          child: InkWell(
-                            key: const ValueKey('manage_delete_report_btn'),
-                            borderRadius: BorderRadius.circular(11),
-                            onTap: _busyKey != null
-                                ? null
-                                : () => _handleDelete(liveItem),
-                            child: const Icon(
-                              Icons.delete_outline_rounded,
-                              color: Colors.white,
-                              size: 24,
-                            ),
-                          ),
-                        ),
+                  ],
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 6, 18, 16),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: SizedBox(
+                  width: 46,
+                  height: 46,
+                  child: Material(
+                    color: AppColors.mainRed,
+                    borderRadius: BorderRadius.circular(11),
+                    elevation: 2,
+                    child: InkWell(
+                      key: const ValueKey('manage_delete_report_btn'),
+                      borderRadius: BorderRadius.circular(11),
+                      onTap: _busyKey != null
+                          ? null
+                          : () => _handleDelete(liveItem),
+                      child: const Icon(
+                        Icons.delete_outline_rounded,
+                        color: Colors.white,
+                        size: 24,
                       ),
                     ),
                   ),
-                ],
-              );
-            },
-          );
-        },
-      ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -419,8 +599,8 @@ class _ClaimRequestCard extends StatelessWidget {
   });
 
   void _showProofFull(BuildContext context, String source) {
-    showDialog<void>(
-      context: context,
+    AppPrompt.showAnimatedDialog<void>(
+      context,
       builder: (ctx) => Dialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         clipBehavior: Clip.antiAlias,
@@ -451,7 +631,8 @@ class _ClaimRequestCard extends StatelessWidget {
     final textColor = Theme.of(context).colorScheme.onSurface;
     final cardColor =
         isDark ? AppColors.darkCardSurface : AppColors.cardSurface;
-    final borderColor = isDark ? AppColors.darkBorder : AppColors.borderLight;
+    final borderColor =
+        isDark ? AppColors.darkBorder : const Color(0x807D7D7D);
     final hasDescription = claim.verificationDescription != null &&
         claim.verificationDescription!.trim().isNotEmpty;
     final hasProof =
@@ -638,10 +819,155 @@ class _ClaimRequestCard extends StatelessWidget {
                       ),
                   ],
                 ),
+                if (claim.status == ClaimStatus.rejected &&
+                    (claim.rejectionReason ?? '').trim().isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Rejection reason: ${claim.rejectionReason!.trim()}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.mainRed.withValues(alpha: 0.9),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+// Shared centered white dialog shell for Reject claim and Approve claim prompts.
+class _ClaimDecisionDialogShell extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final String fieldLabel;
+  final String confirmLabel;
+  final Key confirmKey;
+  final VoidCallback onConfirm;
+  final Widget body;
+
+  const _ClaimDecisionDialogShell({
+    required this.title,
+    required this.subtitle,
+    required this.fieldLabel,
+    required this.confirmLabel,
+    required this.confirmKey,
+    required this.onConfirm,
+    required this.body,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardBg = isDark ? AppColors.darkCardSurface : AppColors.cardSurface;
+    final borderColor =
+        isDark ? AppColors.darkBorder : const Color(0xFFADA8AD);
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+
+    return Dialog(
+      backgroundColor: cardBg,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+      clipBehavior: Clip.antiAlias,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 380),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w500,
+                          ),
+                    ),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      fontSize: 12,
+                    ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                fieldLabel,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: onSurface,
+                ),
+              ),
+              const SizedBox(height: 6),
+              body,
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: cardBg,
+                      foregroundColor: onSurface,
+                      side: BorderSide(color: borderColor),
+                      minimumSize: const Size(0, 40),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                    ),
+                    child: const Text(
+                      'Cancel',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton(
+                    key: confirmKey,
+                    onPressed: onConfirm,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.mainRed,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(0, 40),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                    ),
+                    child: Text(
+                      confirmLabel,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -20,6 +20,8 @@ class HomeView extends StatefulWidget {
   final bool notificationsEnabled;
   final VoidCallback? onProfileTap;
   final VoidCallback? onOpenMyReports;
+  final VoidCallback? onNotificationsTap;
+  final VoidCallback? onOpenChats;
 
   const HomeView({
     super.key,
@@ -32,6 +34,8 @@ class HomeView extends StatefulWidget {
     this.notificationsEnabled = true,
     this.onProfileTap,
     this.onOpenMyReports,
+    this.onNotificationsTap,
+    this.onOpenChats,
   });
 
   @override
@@ -71,11 +75,25 @@ class _HomeViewState extends State<HomeView> {
   }
 
   void _onNotificationsTap(BuildContext context) {
-    AppPrompt.showNotificationsDialog(
+    if (widget.onNotificationsTap != null) {
+      widget.onNotificationsTap!();
+      return;
+    }
+    AppPrompt.showNotificationsPanel(
       context,
       enabled: widget.notificationsEnabled,
-      pendingCount: widget.viewModel.unreadNotifications,
-      onShown: widget.viewModel.markNotificationsRead,
+      listenable: widget.viewModel,
+      notificationsBuilder: () => widget.viewModel.notifications,
+      onMarkAllRead: widget.viewModel.markNotificationsRead,
+      onNotificationTap: (notification) {
+        widget.viewModel.markNotificationRead(notification.id);
+        Navigator.of(context).pop();
+        if (notification.type == NotificationType.newClaimRequest) {
+          widget.onOpenMyReports?.call();
+        } else if (notification.type == NotificationType.newMessage) {
+          widget.onOpenChats?.call();
+        }
+      },
     );
   }
 

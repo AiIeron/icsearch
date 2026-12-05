@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/widgets/common_widgets.dart';
 import '../../core/widgets/floating_nav_bar.dart';
+import '../../models/found_item.dart';
 import '../../viewmodels/home_viewmodel.dart';
 import '../../viewmodels/main_shell_viewmodel.dart';
 import '../../viewmodels/my_reports_viewmodel.dart';
@@ -87,10 +88,20 @@ class _MainShellViewState extends State<MainShellView> {
         );
     _myReportsViewModel = widget.myReportsViewModel ??
         MyReportsViewModel(currentUserId: widget.uid);
+
+    _userProfileViewModel.addListener(_syncReadNotifications);
+    _syncReadNotifications();
+  }
+
+  void _syncReadNotifications() {
+    _homeViewModel.syncReadNotificationIds(
+      _userProfileViewModel.user.readNotificationIds,
+    );
   }
 
   @override
   void dispose() {
+    _userProfileViewModel.removeListener(_syncReadNotifications);
     if (_ownsShellVm) _shellViewModel.dispose();
     if (_ownsHomeVm) _homeViewModel.dispose();
     if (_ownsReportVm) _reportViewModel.dispose();
@@ -110,6 +121,25 @@ class _MainShellViewState extends State<MainShellView> {
     );
   }
 
+  void _openNotificationsPanel(BuildContext context) {
+    AppPrompt.showNotificationsPanel(
+      context,
+      enabled: _userProfileViewModel.notificationsEnabled,
+      listenable: _homeViewModel,
+      notificationsBuilder: () => _homeViewModel.notifications,
+      onMarkAllRead: _homeViewModel.markNotificationsRead,
+      onNotificationTap: (notification) {
+        _homeViewModel.markNotificationRead(notification.id);
+        Navigator.of(context).pop();
+        if (notification.type == NotificationType.newClaimRequest) {
+          _shellViewModel.selectTab(NavTab.myReports);
+        } else if (notification.type == NotificationType.newMessage) {
+          _shellViewModel.selectTab(NavTab.chats);
+        }
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -121,7 +151,7 @@ class _MainShellViewState extends State<MainShellView> {
       builder: (context, _) {
         final user = _userProfileViewModel.user;
         final notificationsEnabled = _userProfileViewModel.notificationsEnabled;
-        final mapBadge =
+        final unreadBadge =
             notificationsEnabled ? _homeViewModel.unreadNotifications : 0;
 
         return Stack(
@@ -140,6 +170,8 @@ class _MainShellViewState extends State<MainShellView> {
                   onProfileTap: () => _openProfile(context),
                   onOpenMyReports: () =>
                       _shellViewModel.selectTab(NavTab.myReports),
+                  onNotificationsTap: () => _openNotificationsPanel(context),
+                  onOpenChats: () => _shellViewModel.selectTab(NavTab.chats),
                 ),
                 const ChatsView(),
                 ReportSubmissionView(
@@ -151,17 +183,14 @@ class _MainShellViewState extends State<MainShellView> {
                   viewModel: _myReportsViewModel,
                   photoUrl: user.photoUrl,
                   notificationsEnabled: notificationsEnabled,
+                  unreadNotifications: unreadBadge,
+                  onNotificationsTap: () => _openNotificationsPanel(context),
                   onProfileTap: () => _openProfile(context),
                 ),
                 CicsMapView(
                   photoUrl: user.photoUrl,
-                  unreadNotifications: mapBadge,
-                  onNotificationsTap: () => AppPrompt.showNotificationsDialog(
-                    context,
-                    enabled: notificationsEnabled,
-                    pendingCount: _homeViewModel.unreadNotifications,
-                    onShown: _homeViewModel.markNotificationsRead,
-                  ),
+                  unreadNotifications: unreadBadge,
+                  onNotificationsTap: () => _openNotificationsPanel(context),
                   onProfileTap: () => _openProfile(context),
                 ),
               ],

@@ -6,7 +6,7 @@ import '../../core/widgets/item_widgets.dart';
 import '../../models/found_item.dart';
 import '../../services/firestore_service.dart';
 
-// Opens the View Details bottom sheet for a [FoundItem].
+// Opens the View Details popup dialog in the center for a [FoundItem].
 Future<void> showItemDetailsSheet(
   BuildContext context, {
   required FoundItem item,
@@ -17,21 +17,31 @@ Future<void> showItemDetailsSheet(
   FirestoreService? firestoreService,
   VoidCallback? onOpenMyReports,
 }) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
-    ),
-    builder: (_) => _ItemDetailsSheet(
-      item: item,
-      currentUserId: currentUserId,
-      currentUserName: currentUserName,
-      currentUserEmail: currentUserEmail,
-      currentUserPhotoUrl: currentUserPhotoUrl,
-      firestoreService: firestoreService,
-      onOpenMyReports: onOpenMyReports,
-    ),
+  return AppPrompt.showAnimatedDialog<void>(
+    context,
+    builder: (ctx) {
+      final isDark = Theme.of(ctx).brightness == Brightness.dark;
+      return Dialog(
+        backgroundColor:
+            isDark ? AppColors.darkCardSurface : AppColors.cardSurface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+        clipBehavior: Clip.antiAlias,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 412),
+          child: _ItemDetailsSheet(
+            item: item,
+            currentUserId: currentUserId,
+            currentUserName: currentUserName,
+            currentUserEmail: currentUserEmail,
+            currentUserPhotoUrl: currentUserPhotoUrl,
+            firestoreService: firestoreService,
+            onOpenMyReports: onOpenMyReports,
+          ),
+        ),
+      );
+    },
   );
 }
 
@@ -114,32 +124,57 @@ class _ItemDetailsSheet extends StatelessWidget {
 
   Future<void> _handleReportPost(BuildContext context) async {
     final reasonController = TextEditingController();
-    final reason = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: const Text('Report Post'),
-        content: TextField(
-          controller: reasonController,
-          maxLines: 3,
-          decoration: const InputDecoration(
-            hintText: 'Why are you reporting this post?',
+    String? errorText;
+    final reason = await AppPrompt.showAnimatedDialog<String>(
+      context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: Theme.of(ctx).brightness == Brightness.dark
+              ? AppColors.darkCardSurface
+              : AppColors.cardSurface,
+          surfaceTintColor: Colors.transparent,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          title: const Text('Report Post'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: reasonController,
+                maxLines: 3,
+                onChanged: (_) {
+                  if (errorText != null) {
+                    setDialogState(() => errorText = null);
+                  }
+                },
+                decoration: InputDecoration(
+                  hintText: 'Why are you reporting this post?',
+                  errorText: errorText,
+                ),
+              ),
+            ],
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                final text = reasonController.text.trim();
+                if (text.isEmpty) {
+                  setDialogState(
+                    () => errorText = 'Please enter a reason before submitting.',
+                  );
+                  return;
+                }
+                Navigator.of(ctx).pop(text);
+              },
+              child: const Text('Submit'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              final text = reasonController.text.trim();
-              if (text.isEmpty) return;
-              Navigator.of(ctx).pop(text);
-            },
-            child: const Text('Submit'),
-          ),
-        ],
       ),
     );
     reasonController.dispose();
@@ -149,7 +184,13 @@ class _ItemDetailsSheet extends StatelessWidget {
       await (firestoreService ?? FirestoreService()).reportPost(
         itemId: item.id,
         itemName: item.name,
+        itemCategory: item.category,
+        itemRoom: item.roomNumber,
+        posterId: item.posterId,
+        posterName: item.posterName,
+        posterEmail: item.posterEmail,
         reporterId: currentUserId,
+        reporterName: currentUserName,
         reporterEmail: currentUserEmail,
         reason: reason,
       );
@@ -157,7 +198,7 @@ class _ItemDetailsSheet extends StatelessWidget {
       await AppPrompt.showSuccess(
         context,
         title: 'Post Reported',
-        message: 'Thank you. Your report has been recorded for review.',
+        message: 'Thank you. Your report has been sent to admins for review.',
       );
     } catch (e) {
       if (!context.mounted) return;
@@ -172,58 +213,61 @@ class _ItemDetailsSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isOwnPost = item.posterId == currentUserId;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardBg = isDark ? AppColors.darkCardSurface : AppColors.cardSurface;
+    final cardBorder =
+        isDark ? AppColors.darkBorder : const Color(0x807D7D7D);
 
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(18, 16, 18, 22),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Text(
-                  'View Details',
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontSize: 20,
-                      ),
-                ),
-                const Spacer(),
-                IconButton(
-                  key: const ValueKey('details_close_button'),
-                  icon: const Icon(Icons.close_rounded),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-              ],
-            ),
-            Text(
-              'Check out what it is, where it’s found, who found it, and see if you want to claim or message the poster!',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    fontSize: 12,
-                  ),
-            ),
-            const SizedBox(height: 16),
-            ItemSummaryHeader(item: item),
-            const SizedBox(height: 20),
-            Text(
-              'Actions',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontSize: 18,
-                  ),
-            ),
-            const SizedBox(height: 10),
-            Container(
-              decoration: BoxDecoration(
-                color: Theme.of(context).cardTheme.color,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: Theme.of(context).brightness == Brightness.dark
-                      ? AppColors.darkBorder
-                      : AppColors.borderLight,
-                ),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 22),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                'View Details',
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontSize: 20,
+                    ),
               ),
-              child: Column(
-                children: [
+              const Spacer(),
+              IconButton(
+                key: const ValueKey('details_close_button'),
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.close_rounded),
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ],
+          ),
+          Text(
+            isOwnPost
+                ? 'This is your posted report. Open My Reports to manage claims or update its status.'
+                : 'Check out what it is, where it’s found, who found it, and see if you want to claim or message the poster!',
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  fontSize: 12,
+                ),
+          ),
+          const SizedBox(height: 16),
+          ItemSummaryHeader(item: item),
+          const SizedBox(height: 20),
+          Text(
+            'Actions',
+            style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                  fontSize: 18,
+                ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            decoration: BoxDecoration(
+              color: cardBg,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: cardBorder),
+            ),
+            child: Column(
+              children: [
+                if (!isOwnPost) ...[
                   CardActionRow(
                     key: const ValueKey('details_message_poster_action'),
                     icon: Icons.chat_bubble_outline_rounded,
@@ -236,14 +280,16 @@ class _ItemDetailsSheet extends StatelessWidget {
                     ),
                   ),
                   const Divider(height: 1, thickness: 0.8),
-                  CardActionRow(
-                    key: const ValueKey('details_claim_action'),
-                    icon: Icons.assignment_outlined,
-                    label: isOwnPost
-                        ? 'Manage in My Reports'
-                        : 'Claim this item',
-                    onTap: () => _handleClaimTap(context),
-                  ),
+                ],
+                CardActionRow(
+                  key: const ValueKey('details_claim_action'),
+                  icon: Icons.assignment_outlined,
+                  label: isOwnPost
+                      ? 'Manage in My Reports'
+                      : 'Claim this item',
+                  onTap: () => _handleClaimTap(context),
+                ),
+                if (!isOwnPost) ...[
                   const Divider(height: 1, thickness: 0.8),
                   CardActionRow(
                     key: const ValueKey('details_report_post_action'),
@@ -252,10 +298,10 @@ class _ItemDetailsSheet extends StatelessWidget {
                     onTap: () => _handleReportPost(context),
                   ),
                 ],
-              ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

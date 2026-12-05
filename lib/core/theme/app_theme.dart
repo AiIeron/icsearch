@@ -15,6 +15,25 @@ class AppTheme {
         primary: AppColors.mainRed,
         surface: AppColors.cardSurface,
         brightness: Brightness.light,
+      ).copyWith(
+        surface: AppColors.cardSurface,
+        surfaceTint: Colors.transparent,
+        surfaceContainerLowest: AppColors.cardSurface,
+        surfaceContainerLow: AppColors.cardSurface,
+        surfaceContainer: AppColors.cardSurface,
+        surfaceContainerHigh: AppColors.cardSurface,
+        surfaceContainerHighest: AppColors.cardSurface,
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: AppColors.cardSurface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(15),
+        ),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: AppColors.cardSurface,
+        surfaceTintColor: Colors.transparent,
       ),
       textTheme: AppTypography.textTheme,
       iconTheme: const IconThemeData(
@@ -93,6 +112,25 @@ class AppTheme {
         primary: AppColors.mainRed,
         surface: AppColors.darkCardSurface,
         brightness: Brightness.dark,
+      ).copyWith(
+        surface: AppColors.darkCardSurface,
+        surfaceTint: Colors.transparent,
+        surfaceContainerLowest: AppColors.darkCardSurface,
+        surfaceContainerLow: AppColors.darkCardSurface,
+        surfaceContainer: AppColors.darkCardSurface,
+        surfaceContainerHigh: AppColors.darkCardSurface,
+        surfaceContainerHighest: AppColors.darkCardSurface,
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: AppColors.darkCardSurface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(15),
+        ),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: AppColors.darkCardSurface,
+        surfaceTintColor: Colors.transparent,
       ),
       textTheme: baseText.copyWith(
         bodyMedium: baseText.bodyMedium?.copyWith(color: AppColors.darkTextSecondary),

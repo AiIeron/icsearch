@@ -17,21 +17,33 @@ class HomeCategoryChip {
 }
 
 // ViewModel managing the Home page recent finds from Firestore, search query,
-// filters, and pending claim alert count.
+// filters, and notifications (strictly new messages and new claim requests).
 class HomeViewModel extends ChangeNotifier {
   HomeViewModel({
-    String currentUserId = '',
+    this.currentUserId = '',
     FirestoreService? firestoreService,
     List<FoundItem>? initialItems,
-    int? unreadNotifications,
-  }) : _unreadNotifications = unreadNotifications ?? 0 {
+    List<AppNotification>? initialNotifications,
+  }) : _firestoreService = initialItems != null
+            ? firestoreService
+            : (firestoreService ?? FirestoreService()) {
+    if (initialNotifications != null) {
+      for (final item in initialNotifications) {
+        if (item.type == NotificationType.newMessage) {
+          _messageNotifications = [..._messageNotifications, item];
+        } else if (item.type == NotificationType.newClaimRequest) {
+          _extraClaimNotifications = [..._extraClaimNotifications, item];
+        }
+      }
+    }
+
     if (initialItems != null) {
       _allItems = List<FoundItem>.unmodifiable(initialItems);
       _isLoading = false;
       return;
     }
 
-    final service = firestoreService ?? FirestoreService();
+    final service = _firestoreService!;
     _itemsSub = service.watchItems().listen(
       (items) {
         _allItems = items;
@@ -49,9 +61,9 @@ class HomeViewModel extends ChangeNotifier {
     if (currentUserId.isNotEmpty) {
       _claimsSub = service.watchClaimsForPoster(currentUserId).listen(
         (claims) {
-          final pendingCount =
-              claims.where((c) => c.status == ClaimStatus.pending).length;
-          _unreadNotifications = pendingCount;
+          _pendingClaims = claims
+              .where((c) => c.status == ClaimStatus.pending)
+              .toList(growable: false);
           notifyListeners();
         },
         onError: (_) {},
@@ -75,13 +87,19 @@ class HomeViewModel extends ChangeNotifier {
     HomeCategoryChip(label: 'Others', color: Color(0xFFBDBDBD)),
   ];
 
+  final String currentUserId;
+  final FirestoreService? _firestoreService;
   StreamSubscription<List<FoundItem>>? _itemsSub;
   StreamSubscription<List<ClaimRequest>>? _claimsSub;
 
   List<FoundItem> _allItems = const [];
+  List<ClaimRequest> _pendingClaims = const [];
+  List<AppNotification> _messageNotifications = const [];
+  List<AppNotification> _extraClaimNotifications = const [];
+  final Set<String> _readNotificationIds = {};
+
   bool _isLoading = true;
   String? _errorMessage;
-  int _unreadNotifications;
   String _searchQuery = '';
   String _selectedCategory = 'All';
   ItemStatus? _selectedStatus;
@@ -91,8 +109,49 @@ class HomeViewModel extends ChangeNotifier {
   String get searchQuery => _searchQuery;
   String get selectedCategory => _selectedCategory;
   ItemStatus? get selectedStatus => _selectedStatus;
-  int get unreadNotifications => _unreadNotifications;
   bool get hasAnyItems => _allItems.isNotEmpty;
+
+  // Stores and returns only new messages and new claim requests on reports.
+  List<AppNotification> get notifications {
+    final items = <AppNotification>[
+      for (final msg in _messageNotifications)
+        if (msg.type == NotificationType.newMessage)
+          AppNotification(
+            id: msg.id,
+            type: msg.type,
+            title: msg.title,
+            subtitle: msg.subtitle,
+            itemId: msg.itemId,
+            createdAt: msg.createdAt,
+            isRead: msg.isRead || _readNotificationIds.contains(msg.id),
+          ),
+      for (final extra in _extraClaimNotifications)
+        if (extra.type == NotificationType.newClaimRequest)
+          AppNotification(
+            id: extra.id,
+            type: extra.type,
+            title: extra.title,
+            subtitle: extra.subtitle,
+            itemId: extra.itemId,
+            createdAt: extra.createdAt,
+            isRead: extra.isRead || _readNotificationIds.contains(extra.id),
+          ),
+      for (final claim in _pendingClaims)
+        AppNotification.fromClaimRequest(
+          claim,
+          isRead: _readNotificationIds.contains('claim_${claim.id}'),
+        ),
+    ];
+    items.sort((a, b) {
+      final aMs = a.createdAt?.millisecondsSinceEpoch ?? 0;
+      final bMs = b.createdAt?.millisecondsSinceEpoch ?? 0;
+      return bMs.compareTo(aMs);
+    });
+    return List<AppNotification>.unmodifiable(items);
+  }
+
+  int get unreadNotifications =>
+      notifications.where((n) => !n.isRead).length;
 
   bool get hasActiveFilters =>
       _searchQuery.trim().isNotEmpty ||
@@ -146,10 +205,46 @@ class HomeViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  void markNotificationsRead() {
-    if (_unreadNotifications == 0) return;
-    _unreadNotifications = 0;
+  void syncReadNotificationIds(Iterable<String> ids) {
+    final before = _readNotificationIds.length;
+    _readNotificationIds.addAll(ids);
+    if (_readNotificationIds.length != before) {
+      notifyListeners();
+    }
+  }
+
+  // Accepts only newMessage notifications; all other types are ignored.
+  void updateMessageNotifications(List<AppNotification> messages) {
+    _messageNotifications = messages
+        .where((n) => n.type == NotificationType.newMessage)
+        .toList(growable: false);
     notifyListeners();
+  }
+
+  void markNotificationRead(String id) {
+    if (id.isEmpty || _readNotificationIds.contains(id)) return;
+    _readNotificationIds.add(id);
+    notifyListeners();
+    if (currentUserId.isNotEmpty && _firestoreService != null) {
+      _firestoreService
+          .markNotificationsRead(currentUserId, [id])
+          .catchError((_) {});
+    }
+  }
+
+  void markNotificationsRead() {
+    final unreadIds = notifications
+        .where((n) => !n.isRead)
+        .map((n) => n.id)
+        .toList(growable: false);
+    if (unreadIds.isEmpty) return;
+    _readNotificationIds.addAll(unreadIds);
+    notifyListeners();
+    if (currentUserId.isNotEmpty && _firestoreService != null) {
+      _firestoreService
+          .markNotificationsRead(currentUserId, unreadIds)
+          .catchError((_) {});
+    }
   }
 
   @override

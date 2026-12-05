@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-// The four main page buttons in the floating bottom navigation bar.
+// The five main page buttons in the floating bottom navigation bar.
 enum NavTab {
   home(0, 'Home'),
   chats(1, 'Chats'),

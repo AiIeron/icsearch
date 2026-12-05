@@ -4,9 +4,11 @@ import 'dart:typed_data';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/app_user.dart';
+import '../../models/found_item.dart';
 import '../../services/firestore_service.dart';
 import '../theme/app_colors.dart';
 
@@ -62,32 +64,83 @@ class AppPrompt {
     );
   }
 
-  // Shared notifications status dialog used by top-bar bell buttons.
-  static Future<void> showNotificationsDialog(
+  // Opens a centered dialog with a smooth fade and scale ease-in animation.
+  static Future<T?> showAnimatedDialog<T>(
+    BuildContext context, {
+    required WidgetBuilder builder,
+    bool barrierDismissible = true,
+  }) {
+    return showGeneralDialog<T>(
+      context: context,
+      barrierDismissible: barrierDismissible,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      barrierColor: Colors.black54,
+      transitionDuration: const Duration(milliseconds: 260),
+      pageBuilder: (dialogContext, _, _) => builder(dialogContext),
+      transitionBuilder: (dialogContext, animation, _, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.92, end: 1.0).animate(curved),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+
+  // Shared notifications panel showing only new messages and report claim requests.
+  static Future<void> showNotificationsPanel(
     BuildContext context, {
     required bool enabled,
-    required int pendingCount,
-    VoidCallback? onShown,
-    String? pendingMessage,
-    String? emptyMessage,
+    Listenable? listenable,
+    required List<AppNotification> Function() notificationsBuilder,
+    VoidCallback? onMarkAllRead,
+    ValueChanged<AppNotification>? onNotificationTap,
   }) {
-    if (!enabled) {
-      return showInfo(
-        context,
-        title: 'Notifications Disabled',
-        message:
-            'Notifications are currently turned off. Enable them in Profile > Settings.',
-      );
-    }
-
-    onShown?.call();
-    return showInfo(
+    return showAnimatedDialog<void>(
       context,
-      title: 'Notifications',
-      message: pendingCount > 0
-          ? (pendingMessage ??
-              'You have $pendingCount pending claim request${pendingCount == 1 ? '' : 's'} on your reports. Open My Reports to review.')
-          : (emptyMessage ?? 'No new lost & found alerts right now.'),
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        final maxHeight = MediaQuery.sizeOf(ctx).height * 0.72;
+        return Dialog(
+          backgroundColor:
+              isDark ? AppColors.darkCardSurface : AppColors.cardSurface,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(15),
+          ),
+          clipBehavior: Clip.antiAlias,
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 18,
+            vertical: 24,
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: 412, maxHeight: maxHeight),
+            child: listenable == null
+                ? _NotificationsPanelBody(
+                    enabled: enabled,
+                    notifications: notificationsBuilder(),
+                    onMarkAllRead: onMarkAllRead,
+                    onNotificationTap: onNotificationTap,
+                  )
+                : ListenableBuilder(
+                    listenable: listenable,
+                    builder: (_, _) => _NotificationsPanelBody(
+                      enabled: enabled,
+                      notifications: notificationsBuilder(),
+                      onMarkAllRead: onMarkAllRead,
+                      onNotificationTap: onNotificationTap,
+                    ),
+                  ),
+          ),
+        );
+      },
     );
   }
 
@@ -99,9 +152,13 @@ class AppPrompt {
     required String message,
     required String buttonLabel,
   }) {
-    return showDialog<void>(
-      context: context,
+    return showAnimatedDialog<void>(
+      context,
       builder: (ctx) => AlertDialog(
+        backgroundColor: Theme.of(ctx).brightness == Brightness.dark
+            ? AppColors.darkCardSurface
+            : AppColors.cardSurface,
+        surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         title: Row(
           children: [
@@ -537,6 +594,256 @@ class PlaceholderTabView extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _NotificationsPanelBody extends StatelessWidget {
+  final bool enabled;
+  final List<AppNotification> notifications;
+  final VoidCallback? onMarkAllRead;
+  final ValueChanged<AppNotification>? onNotificationTap;
+
+  const _NotificationsPanelBody({
+    required this.enabled,
+    required this.notifications,
+    this.onMarkAllRead,
+    this.onNotificationTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardBg = isDark ? AppColors.darkCardSurface : AppColors.cardSurface;
+    final borderColor =
+        isDark ? AppColors.darkBorder : const Color(0x807D7D7D);
+    final items = notifications
+        .where(
+          (n) =>
+              n.type == NotificationType.newMessage ||
+              n.type == NotificationType.newClaimRequest,
+        )
+        .toList(growable: false);
+    final unreadCount = items.where((n) => !n.isRead).length;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                'Notifications',
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontSize: 20,
+                    ),
+              ),
+              const Spacer(),
+              if (enabled && unreadCount > 0 && onMarkAllRead != null)
+                TextButton(
+                  key: const ValueKey('notifications_mark_all_read_btn'),
+                  onPressed: onMarkAllRead,
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.mainRed,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  child: const Text(
+                    'Mark all read',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              IconButton(
+                key: const ValueKey('notifications_close_button'),
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.close_rounded),
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ],
+          ),
+          Text(
+            'New messages and claim requests on your reports.',
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  fontSize: 12,
+                ),
+          ),
+          const SizedBox(height: 14),
+          if (!enabled)
+            _NotificationsEmptyBox(
+              icon: Icons.notifications_off_outlined,
+              title: 'Notifications Disabled',
+              subtitle:
+                  'Enable notifications in Profile > Settings to see new messages and report requests.',
+              borderColor: borderColor,
+            )
+          else if (items.isEmpty)
+            _NotificationsEmptyBox(
+              icon: Icons.notifications_none_rounded,
+              title: 'No new notifications',
+              subtitle:
+                  'New messages and requests on your reports will appear here.',
+              borderColor: borderColor,
+            )
+          else
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: items.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 10),
+                itemBuilder: (context, index) {
+                  final notification = items[index];
+                  final isMessage =
+                      notification.type == NotificationType.newMessage;
+                  final timeLabel = notification.createdAt == null
+                      ? 'Just now'
+                      : DateFormat('MMM d • h:mm a')
+                          .format(notification.createdAt!);
+
+                  return InkWell(
+                    key: ValueKey('notification_item_${notification.id}'),
+                    onTap: () => onNotificationTap?.call(notification),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: cardBg,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: notification.isRead
+                              ? borderColor
+                              : AppColors.mainRed.withValues(alpha: 0.55),
+                        ),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              color: AppColors.mainRed.withValues(alpha: 0.1),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              isMessage
+                                  ? Icons.chat_bubble_outline_rounded
+                                  : Icons.assignment_outlined,
+                              size: 18,
+                              color: AppColors.mainRed,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  notification.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodyLarge
+                                      ?.copyWith(
+                                        fontSize: 13.5,
+                                        fontWeight: notification.isRead
+                                            ? FontWeight.w500
+                                            : FontWeight.w600,
+                                      ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  notification.subtitle,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodyMedium
+                                      ?.copyWith(fontSize: 12),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  timeLabel,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodyMedium
+                                      ?.copyWith(fontSize: 11),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (!notification.isRead) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              width: 8,
+                              height: 8,
+                              margin: const EdgeInsets.only(top: 6),
+                              decoration: const BoxDecoration(
+                                color: AppColors.mainRed,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NotificationsEmptyBox extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Color borderColor;
+
+  const _NotificationsEmptyBox({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.borderColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 26),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 32, color: AppColors.mainRed),
+          const SizedBox(height: 10),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            subtitle,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  fontSize: 12,
+                ),
+          ),
+        ],
       ),
     );
   }
