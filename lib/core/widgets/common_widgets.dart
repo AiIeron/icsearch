@@ -1,7 +1,8 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:camera/camera.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
@@ -247,19 +248,12 @@ class ProofImageView extends StatelessWidget {
     return base64Decode(uri.substring(commaIdx + 1));
   }
 
-  // Picks an image from the gallery and returns a compact JPEG.
-  static Future<String?> pickCompactJpegDataUri({
+  // Encodes raw image bytes into a resized, compact JPEG data URI.
+  static String encodeCompactJpegDataUri(
+    Uint8List rawBytes, {
     int maxWidth = 900,
     int quality = 75,
-  }) async {
-    final picked = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 1024,
-      imageQuality: 85,
-    );
-    if (picked == null) return null;
-
-    final rawBytes = await picked.readAsBytes();
+  }) {
     final decoded = img.decodeImage(rawBytes);
     if (decoded == null) {
       return 'data:image/jpeg;base64,${base64Encode(rawBytes)}';
@@ -269,6 +263,57 @@ class ProofImageView extends StatelessWidget {
         : decoded;
     final jpgBytes = img.encodeJpg(resized, quality: quality);
     return 'data:image/jpeg;base64,${base64Encode(jpgBytes)}';
+  }
+
+  // Picks an image and returns a compact JPEG data URI.
+  static Future<String?> pickCompactJpegDataUri({
+    ImageSource source = ImageSource.gallery,
+    CameraDevice preferredCameraDevice = CameraDevice.rear,
+    int maxWidth = 900,
+    int quality = 75,
+  }) async {
+    final picked = await ImagePicker().pickImage(
+      source: source,
+      preferredCameraDevice: preferredCameraDevice,
+      maxWidth: 1024,
+      imageQuality: 85,
+    );
+    if (picked == null) return null;
+
+    final rawBytes = await picked.readAsBytes();
+    return encodeCompactJpegDataUri(
+      rawBytes,
+      maxWidth: maxWidth,
+      quality: quality,
+    );
+  }
+
+  // Captures a photo using an in-app camera dialog on Web or native camera on mobile.
+  static Future<String?> captureCompactJpegDataUri(
+    BuildContext context, {
+    CameraLensDirection preferredDirection = CameraLensDirection.front,
+    int maxWidth = 900,
+    int quality = 75,
+  }) {
+    if (!kIsWeb) {
+      return pickCompactJpegDataUri(
+        source: ImageSource.camera,
+        preferredCameraDevice: preferredDirection == CameraLensDirection.front
+            ? CameraDevice.front
+            : CameraDevice.rear,
+        maxWidth: maxWidth,
+        quality: quality,
+      );
+    }
+    return AppPrompt.showAnimatedDialog<String>(
+      context,
+      barrierDismissible: false,
+      builder: (_) => _CameraCaptureDialog(
+        preferredDirection: preferredDirection,
+        maxWidth: maxWidth,
+        quality: quality,
+      ),
+    );
   }
 
   @override
@@ -288,6 +333,7 @@ class ProofImageView extends StatelessWidget {
       fit: fit,
       width: width,
       height: height,
+      webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
       loadingBuilder: (context, child, progress) {
         if (progress == null) return child;
         return const Center(
@@ -350,6 +396,7 @@ class UserAvatar extends StatelessWidget {
         width: size,
         height: size,
         fit: BoxFit.cover,
+        webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
         errorBuilder: (_, _, _) => _fallbackIcon(),
       );
     }
@@ -359,7 +406,7 @@ class UserAvatar extends StatelessWidget {
         width: size,
         height: size,
         color: backgroundColor,
-        child: imageWidget,
+        child: onTap == null ? imageWidget : IgnorePointer(child: imageWidget),
       ),
     );
 
@@ -1013,6 +1060,352 @@ Future<void> showReportPostDialog(
       context,
       title: 'Report Failed',
       message: 'Could not submit post report. ($e)',
+    );
+  }
+}
+
+class _CameraCaptureDialog extends StatefulWidget {
+  final CameraLensDirection preferredDirection;
+  final int maxWidth;
+  final int quality;
+
+  const _CameraCaptureDialog({
+    required this.preferredDirection,
+    required this.maxWidth,
+    required this.quality,
+  });
+
+  @override
+  State<_CameraCaptureDialog> createState() => _CameraCaptureDialogState();
+}
+
+class _CameraCaptureDialogState extends State<_CameraCaptureDialog> {
+  List<CameraDescription> _cameras = const [];
+  int _cameraIndex = 0;
+  CameraController? _controller;
+  bool _isInitializing = true;
+  bool _isCapturing = false;
+  String? _error;
+  Uint8List? _capturedBytes;
+  String? _capturedDataUri;
+
+  @override
+  void initState() {
+    super.initState();
+    _initCameras();
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _initCameras() async {
+    try {
+      final cameras = await availableCameras();
+      if (!mounted) return;
+      if (cameras.isEmpty) {
+        setState(() {
+          _isInitializing = false;
+          _error = 'No camera was found on this device.';
+        });
+        return;
+      }
+      _cameras = cameras;
+      final preferredIndex = cameras.indexWhere(
+        (c) => c.lensDirection == widget.preferredDirection,
+      );
+      await _startCamera(preferredIndex >= 0 ? preferredIndex : 0);
+    } on CameraException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isInitializing = false;
+        _error = _friendlyCameraError(e);
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isInitializing = false;
+        _error = 'Could not access camera. ($e)';
+      });
+    }
+  }
+
+  Future<void> _startCamera(int index) async {
+    setState(() {
+      _isInitializing = true;
+      _error = null;
+    });
+
+    final previous = _controller;
+    _controller = null;
+    await previous?.dispose();
+
+    final controller = CameraController(
+      _cameras[index],
+      ResolutionPreset.medium,
+      enableAudio: false,
+    );
+
+    try {
+      await controller.initialize();
+      if (!mounted) {
+        await controller.dispose();
+        return;
+      }
+      setState(() {
+        _controller = controller;
+        _cameraIndex = index;
+        _isInitializing = false;
+      });
+    } on CameraException catch (e) {
+      await controller.dispose();
+      if (!mounted) return;
+      setState(() {
+        _isInitializing = false;
+        _error = _friendlyCameraError(e);
+      });
+    } catch (e) {
+      await controller.dispose();
+      if (!mounted) return;
+      setState(() {
+        _isInitializing = false;
+        _error = 'Could not start camera. ($e)';
+      });
+    }
+  }
+
+  String _friendlyCameraError(CameraException e) {
+    final code = e.code.toLowerCase();
+    final desc = (e.description ?? '').toLowerCase();
+    if (code.contains('denied') ||
+        code.contains('permission') ||
+        desc.contains('permission') ||
+        desc.contains('notallowed')) {
+      return 'Camera permission was denied. Please allow camera access in your browser and try again.';
+    }
+    if (code.contains('notfound') || desc.contains('notfound')) {
+      return 'No camera was found on this device.';
+    }
+    return 'Could not access camera. (${e.description ?? e.code})';
+  }
+
+  Future<void> _switchCamera() async {
+    if (_cameras.length < 2 || _isInitializing || _isCapturing) return;
+    await _startCamera((_cameraIndex + 1) % _cameras.length);
+  }
+
+  Future<void> _capture() async {
+    final controller = _controller;
+    if (controller == null ||
+        !controller.value.isInitialized ||
+        _isCapturing) {
+      return;
+    }
+
+    setState(() {
+      _isCapturing = true;
+      _error = null;
+    });
+
+    try {
+      final photo = await controller.takePicture();
+      final rawBytes = await photo.readAsBytes();
+      final dataUri = ProofImageView.encodeCompactJpegDataUri(
+        rawBytes,
+        maxWidth: widget.maxWidth,
+        quality: widget.quality,
+      );
+      if (!mounted) return;
+      setState(() {
+        _capturedBytes = rawBytes;
+        _capturedDataUri = dataUri;
+        _isCapturing = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isCapturing = false;
+        _error = 'Could not capture photo. ($e)';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bgColor = isDark ? AppColors.darkCardSurface : AppColors.cardSurface;
+    final borderColor = isDark ? AppColors.darkBorder : AppColors.borderLight;
+    final controller = _controller;
+    final canPreview =
+        !_isInitializing && controller != null && controller.value.isInitialized;
+    final rawRatio = canPreview ? controller.value.aspectRatio : (4 / 3);
+    final safeRatio =
+        (rawRatio.isFinite && rawRatio > 0) ? rawRatio : (4 / 3);
+
+    return Dialog(
+      backgroundColor: bgColor,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      clipBehavior: Clip.antiAlias,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 412),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    'Take a Picture',
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontSize: 18,
+                        ),
+                  ),
+                  const Spacer(),
+                  if (_capturedBytes == null && _cameras.length > 1)
+                    IconButton(
+                      tooltip: 'Switch camera',
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.cameraswitch_outlined),
+                      onPressed: _isInitializing ? null : _switchCamera,
+                    ),
+                  IconButton(
+                    tooltip: 'Close',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 340),
+                child: Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? AppColors.darkScaffoldBackground
+                        : Colors.black12,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: borderColor),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: _capturedBytes != null
+                      ? Image.memory(
+                          _capturedBytes!,
+                          fit: BoxFit.contain,
+                        )
+                      : _error != null
+                          ? Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const Icon(
+                                    Icons.videocam_off_outlined,
+                                    size: 36,
+                                    color: AppColors.mainRed,
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    _error!,
+                                    textAlign: TextAlign.center,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodyMedium
+                                        ?.copyWith(fontSize: 13),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : canPreview
+                              ? Center(
+                                  child: AspectRatio(
+                                    aspectRatio: safeRatio,
+                                    child: CameraPreview(controller),
+                                  ),
+                                )
+                              : const SizedBox(
+                                  height: 220,
+                                  child: Center(
+                                    child: CircularProgressIndicator(
+                                      color: AppColors.mainRed,
+                                    ),
+                                  ),
+                                ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              if (_capturedBytes != null)
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => setState(() {
+                          _capturedBytes = null;
+                          _capturedDataUri = null;
+                        }),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: const Text('Retake'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: ElevatedButton(
+                        onPressed: () =>
+                            Navigator.of(context).pop(_capturedDataUri),
+                        child: const Text('Use Photo'),
+                      ),
+                    ),
+                  ],
+                )
+              else if (_error != null)
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: const Text('Close'),
+                  ),
+                )
+              else
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed:
+                        canPreview && !_isCapturing ? _capture : null,
+                    icon: _isCapturing
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.camera_alt_outlined),
+                    label: Text(_isCapturing ? 'Capturing...' : 'Capture'),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

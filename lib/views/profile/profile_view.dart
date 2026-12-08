@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_colors.dart';
@@ -270,6 +271,7 @@ class _EditProfileViewState extends State<EditProfileView> {
   late final TextEditingController _phoneController;
   late final TextEditingController _facebookController;
   String? _pendingPhotoUrl;
+  bool _isPickingPhoto = false;
 
   @override
   void initState() {
@@ -289,21 +291,99 @@ class _EditProfileViewState extends State<EditProfileView> {
     super.dispose();
   }
 
-  Future<void> _pickProfilePhoto() async {
+  Future<void> _showPhotoSourceSheet() async {
+    if (_isPickingPhoto) return;
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        final borderColor =
+            isDark ? AppColors.darkBorder : AppColors.borderLight;
+
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 38,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 14),
+                    decoration: BoxDecoration(
+                      color: borderColor,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                ),
+                Text(
+                  'Change Profile Photo',
+                  style: Theme.of(ctx).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 14),
+                _PhotoSourceOption(
+                  key: const ValueKey('edit_profile_take_picture_option'),
+                  icon: Icons.camera_alt_outlined,
+                  title: 'Take a picture',
+                  subtitle: 'Use your camera to take a new photo',
+                  borderColor: borderColor,
+                  onTap: () => Navigator.of(ctx).pop(ImageSource.camera),
+                ),
+                const SizedBox(height: 10),
+                _PhotoSourceOption(
+                  key: const ValueKey('edit_profile_choose_files_option'),
+                  icon: Icons.folder_open_outlined,
+                  title: 'Choose from files',
+                  subtitle: 'Select an image from your device files',
+                  borderColor: borderColor,
+                  onTap: () => Navigator.of(ctx).pop(ImageSource.gallery),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (source == null || !mounted) return;
+    await _pickProfilePhoto(source);
+  }
+
+  Future<void> _pickProfilePhoto(ImageSource source) async {
+    if (_isPickingPhoto) return;
+    setState(() => _isPickingPhoto = true);
+
     try {
-      final dataUri = await ProofImageView.pickCompactJpegDataUri(
-        maxWidth: 512,
-        quality: 78,
-      );
+      final dataUri = source == ImageSource.camera
+          ? await ProofImageView.captureCompactJpegDataUri(
+              context,
+              maxWidth: 512,
+              quality: 78,
+            )
+          : await ProofImageView.pickCompactJpegDataUri(
+              source: ImageSource.gallery,
+              maxWidth: 512,
+              quality: 78,
+            );
       if (dataUri == null || !mounted) return;
       setState(() => _pendingPhotoUrl = dataUri);
     } catch (e) {
       if (!mounted) return;
+      final detail = e is PlatformException ? (e.message ?? e.code).trim() : '$e';
+      final prefix = source == ImageSource.camera
+          ? 'Could not take a picture. Please check camera availability and permissions.'
+          : 'Could not select an image from files.';
       await AppPrompt.showError(
         context,
         title: 'Photo Update Failed',
-        message: 'Could not select image. ($e)',
+        message: detail.isNotEmpty ? '$prefix ($detail)' : prefix,
       );
+    } finally {
+      if (mounted) setState(() => _isPickingPhoto = false);
     }
   }
 
@@ -399,6 +479,7 @@ class _EditProfileViewState extends State<EditProfileView> {
                       size: 148,
                       backgroundColor: const Color(0xFFEAEAEA),
                       iconColor: AppColors.mainRed,
+                      onTap: _isPickingPhoto ? null : _showPhotoSourceSheet,
                     ),
                     Positioned(
                       right: 2,
@@ -417,15 +498,25 @@ class _EditProfileViewState extends State<EditProfileView> {
                         elevation: 2,
                         child: InkWell(
                           key: const ValueKey('edit_profile_photo_button'),
-                          onTap: _pickProfilePhoto,
+                          onTap: _isPickingPhoto ? null : _showPhotoSourceSheet,
                           customBorder: const CircleBorder(),
                           child: Padding(
                             padding: const EdgeInsets.all(11),
-                            child: Icon(
-                              Icons.camera_alt_outlined,
-                              size: 24,
-                              color: Theme.of(context).colorScheme.onSurface,
-                            ),
+                            child: _isPickingPhoto
+                                ? const SizedBox(
+                                    width: 24,
+                                    height: 24,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.2,
+                                      color: AppColors.mainRed,
+                                    ),
+                                  )
+                                : Icon(
+                                    Icons.camera_alt_outlined,
+                                    size: 24,
+                                    color:
+                                        Theme.of(context).colorScheme.onSurface,
+                                  ),
                           ),
                         ),
                       ),
@@ -593,6 +684,78 @@ class _PhilippinePhoneFormatter extends TextInputFormatter {
     return TextEditingValue(
       text: formatted,
       selection: TextSelection.collapsed(offset: formatted.length),
+    );
+  }
+}
+
+class _PhotoSourceOption extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final Color borderColor;
+  final VoidCallback onTap;
+
+  const _PhotoSourceOption({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.borderColor,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: borderColor),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: AppColors.mainRed.withValues(alpha: 0.1),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, size: 22, color: AppColors.mainRed),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          fontSize: 12,
+                        ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 22,
+              color: Theme.of(context).colorScheme.onSurface,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
